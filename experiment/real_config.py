@@ -163,9 +163,18 @@ for node in range(4):
                   'golem_dma_credit_cap':128,'golem_dma_credit_chunk_bytes':4096})
     lo=dc.setSubComponent('lowlink','memHierarchy.MemLink')
     mc=sst.Component(f'memory_{node}','memHierarchy.MemController')
+    backing_in=path/f'hbm_init_node{node}.bin'
+    backing_out=path/f'hbm_out_node{node}.bin'
+    if os.environ.get('HYBRID_PRIVATE_BACKING')=='1':
+        # The campaign already copied and verified a fresh private output.
+        # MemHierarchy maps it in place without materializing the zero tail.
+        if (backing_out.is_symlink() or backing_out.stat().st_nlink!=1
+                or backing_out.stat().st_size!=node_bytes or backing_out.samefile(backing_in)):
+            raise ValueError('Expected a private preinitialized HBM output')
+        backing_in=backing_out
     mc.addParams({'clock':'1.25GHz','addr_range_start':start,'addr_range_end':end,
-                  'backing':'mmap','initBacking':1,'backing_in_file':str(path/f'hbm_init_node{node}.bin'),
-                  'backing_out_file':str(path/f'hbm_out_node{node}.bin'),'debug':0,'debug_level':0})
+                  'backing':'mmap','initBacking':1,'backing_in_file':str(backing_in),
+                  'backing_out_file':str(backing_out),'debug':0,'debug_level':0})
     mh=mc.setSubComponent('highlink','memHierarchy.MemLink')
     be=mc.setSubComponent('backend','memHierarchy.ramulator2')
     be.addParams({'mem_size':f'{node_mib}MiB','configFile':str(ROOT/'test/golem/architecture/ramulator/hbm2e_2500.yaml'),

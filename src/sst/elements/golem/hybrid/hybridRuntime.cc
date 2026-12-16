@@ -263,6 +263,13 @@ public:
    hbmWriteSamples.open(tracePath+".hbm_writes.csv");
    require(hbmWriteSamples.good(),"cannot open HBM write samples");
    hbmWriteSamples<<"cycle,worker,task,address,bytes\n";
+   windowChecks.open(tracePath+".window_checks.csv");
+   require(windowChecks.good(),"cannot open Down window precheck trace");
+   windowChecks<<"cycle,worker,producer,consumer,window,early,free_pages,protected_free_pages,"
+       "free_entries,reclaimed_frames,required_pages,required_entries,occupied_frames,closing_entries,"
+       "reclaimable_entries,pages_until_next_entry,activation_entries,weight_entries,accumulator_entries,"
+       "score_entries,kv_entries,dma_entries,output_entries,cohort_entries,closing_handles,"
+       "activation_frames,weight_frames,accumulator_frames,score_frames,kv_frames,dma_frames,output_frames,cohort_frames\n";
   }
   directPrefillA=p.find<int>("ltcm_prefill_direct_a",0)!=0;
   precisePrefillA=p.find<int>("ltcm_prefill_precise_a",0)!=0;
@@ -2616,8 +2623,18 @@ public:
     const auto available=w.allocator->available();
     const auto page=w.allocator->allocationPageBytes();
     const auto dma=early?NetworkMemory::slots:w.network->demandLandingHeadroom();
-    if(available.pages<(peerInputBytes/peerSegments+dma*LTCMManager::pageBytes)/page ||
-       available.entries<1+dma){
+    const auto requiredPages=(peerInputBytes/peerSegments+dma*LTCMManager::pageBytes)/page;
+    // Observe the existing software decision, including checks that never
+    // submit an allocator request. No simulated operation uses this stream.
+    if(windowChecks.is_open()){
+     windowChecks<<cycle<<','<<worker<<','<<producer<<','<<group.readers[0]<<','<<window<<','
+         <<early<<','<<available.pages<<','<<available.borrowablePages<<','<<available.entries<<','
+         <<reclaimed<<','<<requiredPages<<','<<1+dma<<',';
+     w.allocator->directorySnapshot(windowChecks);
+     w.allocator->frameSnapshot(windowChecks);
+     windowChecks<<'\n';
+    }
+    if(available.pages<requiredPages || available.entries<1+dma){
      if(destination.lastBudgetDeferredWindow!=window){
       destination.lastBudgetDeferredWindow=window;
       ++peerWindowBudgetDeferrals;
@@ -5431,7 +5448,7 @@ private:
  uint64_t ffnJointGrants=0,ffnJointFallbacks=0,ffnJointRetries=0;
  uint64_t ffnDirectoryRejects=0,ffnPageRejects=0,ffnSegmentRejects=0;
  bool dynamicLtcm=false;
- std::ofstream occupancySamples,hbmWriteSamples;
+ std::ofstream occupancySamples,hbmWriteSamples,windowChecks;
  bool dynamicVerifyFrames=false, dynamicWorkerRelease=false, dynamicDeadlinePrefetch=false;
  bool dynamicBalance=false,dynamicOwnershipTrace=false;
  uint64_t dynamicMovedVectors=0;

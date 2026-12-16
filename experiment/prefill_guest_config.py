@@ -16,8 +16,9 @@ def attach(driver, guest):
     lsq = cpu.setSubComponent("lsq", "vanadis.VanadisBasicLoadStoreQueue")
     data = lsq.setSubComponent("memory_interface", "memHierarchy.standardInterface")
     inst = cpu.setSubComponent("mem_interface_inst", "memHierarchy.standardInterface")
-    rocc = cpu.setSubComponent("rocc", "hybrid.PrefillRoCC", 0)
-    connect("prefill_command", rocc, "prefill", driver, "prefill_submit")
+    if driver is not None:
+        rocc = cpu.setSubComponent("rocc", "hybrid.PrefillRoCC", 0)
+        connect("prefill_command", rocc, "prefill", driver, "prefill_submit")
 
     os = sst.Component("prefill_host_os", "vanadis.VanadisNodeOS")
     os.addParams({"cores": 1, "hardwareThreadCount": 1, "page_size": 4096,
@@ -56,3 +57,4 @@ def attach(driver, guest):
     backend = memory.setSubComponent("backend", "memHierarchy.simpleMem")
     backend.addParams({"mem_size": "32MiB", "access_time": "30ns"})
     connect("prefill_host_cache_memory", low, "port", controller, "port")
+    return cpu

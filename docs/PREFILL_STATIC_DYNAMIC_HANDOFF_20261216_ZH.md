@@ -1,5 +1,7 @@
 # Prefill 交接｜编译期静态规划、LTCM 动态分配与流水重叠
 
+> 2026-12-16 更新　[本轮实现与联合结果](PREFILL_STATIC_DYNAMIC_RESULTS_20261216_ZH.md)和[编译复查入口](../experiment/static_prefill/README.md)已整理。按本轮决定，目标 CPU（Vanadis）的完整调度成本暂缓接入。已把接口缺口、隔离实测、复查命令和后续验收要求记录在[控制开销审计](PREFILL_STATIC_CONTROL_20261216_ZH.md)。本轮以固定硬件 SST 全图比较为准。
+
 交接日期 2026-12-16。工作目录 `/data/jjgong/LLM`。本文件可直接交给新会话执行。上一轮 FFN 的 25 组实验已经结束。本轮待完成的是编译器实现、控制接口审计和新一轮联合验证。
 
 ## 1. 新会话任务

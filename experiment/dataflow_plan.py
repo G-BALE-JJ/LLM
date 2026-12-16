@@ -609,6 +609,9 @@ def plan(program,path):
     # has retired (per-worker task order is an explicit dependency above).
     rotate_ffn=ffn_pipeline and os.environ.get('GOLEM_FFN_ROTATE_RESIDENT')=='1'
     dynamic = program.config.get('ltcm_segments', 0) > 0
+    # Offline-only decisions. An omitted output follows the existing HBM
+    # path. Filter before writing groups, reader sets and input metadata.
+    skip_residency = getattr(program, 'skip_residency', ())
     dynamic_readers = {}
     resident_cursor={}
     free={w:list(regions) for w in range(program.workers)};live=defaultdict(list);resident={}
@@ -626,7 +629,7 @@ def plan(program,path):
         w=t[1];release(w,i)
         rr,ww=views[i]
         multi=os.environ.get('HYBRID_ATTENTION_RESIDENCY')=='1' and t[3]==4
-        if (len(ww)!=1 and not multi) or t[3] in (5,6,8) or consumer_workers[i]!={w}:continue
+        if (len(ww)!=1 and not multi) or t[3] in (5,6,8) or consumer_workers[i]!={w} or i in skip_residency:continue
         for output_index,v in enumerate(ww):
             a,r,c,rs,cs,e=v
             # Producer outputs are packed when stored locally. Admission does not
@@ -727,7 +730,8 @@ def plan(program,path):
     if dynamic and program.config.get('ltcm_prefill_exchanges'):
         fusion_groups['ltcm_prefill_exchanges'] = write_prefill_exchanges(
             path, tasks, views, checks, tensor, output_consumers,
-            {producer for _, members in peer_groups for producer in members})
+            {producer for _, members in peer_groups for producer in members}
+            | set(getattr(program, 'skip_exchanges', ())))
     if dynamic and program.config.get('ltcm_prefill_tile_stream'):
         fusion_groups['ltcm_gemm_input_tiles'] = write_gemm_input_tiles(
             path, tasks, views, dependencies, tensor, checks, peer_groups,
