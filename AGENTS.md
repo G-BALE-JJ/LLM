@@ -1,3 +1,17 @@
+# 磁盘清理与实验数据保护
+
+- 先只读盘点，优先清理明确废弃的文件、未使用的临时文件和可再生缓存。默认保护近期实验和在研项目，价值或用途不明的数据一律保留。
+- 不得仅凭验证通过、已有报告、可以重跑或文件修改时间判定原始数据已无用。不得自行缩短保护期。
+- 涉及实验原始数据（含输出镜像、日志及其压缩副本）、批量删除或其他不可逆操作时，先列出拟处理的路径、文件类型、数量、预计释放空间及对分析和复现的影响，等用户明确确认后再执行。只处理已确认的范围。“继续释放空间”不代表同意扩大范围。
+- 经确认删除实验数据前，先将实验结果、配置与复现入口、已知复现限制和拟删除清单写入文档。执行后核对实际删除范围和释放空间。
+
+# 新机制的架构审批与仿真准入
+
+- 所有新增或修改的机制都应优先利用现有硬件和接口。先说明由谁执行、状态存在哪里、通过哪些端口访问，以及如何处理资源竞争、反压和完成确认。性能目标不能作为放宽时序或增加硬件的理由。
+- 软件方案必须有可执行的实现和可信的开销依据。运行时查找、匹配、调度、绑定、编解码和同步等开销，应由目标处理器实际执行或经实测验证的执行模型给出。禁止用宿主机代码执行这些操作后，直接以零开销或人为指定的 cycles 接入仿真。缺乏依据时，先做隔离分析并向用户说明，不能据此更新性能基线。
+- 如果确需改变硬件架构，包括新增控制逻辑、存储、端口、队列、旁路或指令支持，必须在实施前向用户说明必要性、现有架构下的替代方案、资源代价和验证计划，并取得用户明确同意。一般性的优化授权不包含硬件架构变更。
+- 获批后先实现可综合 RTL，完成功能、并发和反压验证，综合并在目标频率下做静态时序分析，测量延迟、II 和资源开销。验证通过后才能按 RTL 实测行为和时序接入 SST，再做 RTL/SST 逐周期一致性和同构建全图验证。已有模块的校准结果不能替代新增机制的验证。
+
 # Project reporting conventions
 
 - 2026-12-07 standard pure Prefill policy is centralized in `experiment/architecture.py`. It combines the accepted segmented LTCM and `reuse-reclaim-kv` configuration with the paired Down B-read ordering and TE-private C policy. Use `experiment/run.py` for the standard model and `experiment/prefill_experiment.py` for historical memory controls. Retired branches, replay scripts, and end-to-end checks are documented in `experiment/results/prefill_baseline_20261207/REPORT_ZH.md`.

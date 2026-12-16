@@ -68,7 +68,7 @@ S65 的两种长度编码均为 2,472,703 cycles。所有仿真和分配器计�
 ```bash
 LD_LIBRARY_PATH="/local/packages/dramsim3${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
   GOLEM_LTCM_SAMPLE_OCCUPANCY=1 python3 experiment/ltcm_geometry.py \
-  --prompt 512 --source experiment/results/ltcm_prefill_only_20261127/s512-source \
+  --prompt 512 --source experiment/results/replay_inputs/source/s512-source \
   --out /data/jjgong/LLM/experiment/results/ltcm_geometry_replay/s512-dir96-seg4 \
   --compact-artifacts --page-bytes 4096 --directory-entries 96 --segments 4 \
   --length-encoding bytes
@@ -90,5 +90,7 @@ LD_LIBRARY_PATH="/local/packages/dramsim3${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" 
 python3 experiment/tests/summarize_ltcm_geometry.py \
   experiment/results/ltcm_geometry_20261208/runs
 ```
+
+归档中的部分 `output.bin`、`resident_observed.bin` 和 SST 日志以 `.zst` 无损保存。汇总脚本可直接复算全部 26 组。若要重新逐位校验某组，在该组目录内用 `zstd -d --sparse --keep` 解压对应的 `.bin.zst`，恢复原文件名后再校验。
 
 微测使用 [已有微测的构建和启动命令](LTCM_DYNAMIC_SRAM_EVALUATION_ZH.md)。设置 `LTCM_TEST_GEOMETRY_SEGMENTS`、`LTCM_TEST_PAGE_BYTES`、`LTCM_TEST_DIRECTORY_ENTRIES`、`LTCM_TEST_LENGTH_ENCODING` 指定几何。综合时对 [长度边界模块](../experiment/tests/ltcm_length_bounds.v) 设置 `PAGE_BITS`、`SEGMENTS`、`ENCODE_TAIL` 和 `BALANCED_SUM`，执行 `synth -top ltcm_length_bounds -noabc; abc -g simple; stat; ltp -noff`。

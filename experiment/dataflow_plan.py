@@ -242,8 +242,7 @@ def write_resident_groups(path, tasks, resident, readers, checks, tensor, share_
     return len(groups)
 
 
-def write_required_residency(path, tasks, resident, readers, dependencies, windowed=False,
-                             target_readers=None):
+def write_required_residency(path, tasks, resident, readers, dependencies, windowed=False):
     """Reserve space for complete same-worker GEMM inputs with one reader."""
     candidates = defaultdict(list)
     for (producer, slot), (_, _, view) in resident.items():
@@ -253,8 +252,6 @@ def write_required_residency(path, tasks, resident, readers, dependencies, windo
 
     chains = defaultdict(list)
     for reader, members in candidates.items():
-        if target_readers is not None and reader not in target_readers:
-            continue
         task = tasks[reader]
         if task[2] or task[3] != 1 or task[16] or task[31]:
             continue
@@ -298,8 +295,6 @@ def write_required_residency(path, tasks, resident, readers, dependencies, windo
                     dependencies[producer] = sorted(set(dependencies[producer]) | {previous})
             selected.append((worker, reader, size, producers))
             previous = reader
-    if target_readers is not None and {reader for _, reader, _, _ in selected} != target_readers:
-        raise ValueError('The FFN row plan must cover every Down reader with a complete local input')
     with (path / 'ltcm_required_residency.bin').open('wb') as stream:
         stream.write(struct.pack('<2Q', 1, len(selected)))
         for worker, reader, size, producers in selected:
@@ -723,8 +718,7 @@ def plan(program,path):
                     or program.config.get('ltcm_window_residency', False)):
         fusion_groups['ltcm_required_residency'] = write_required_residency(
             path, tasks, resident, dynamic_readers, dependencies,
-            windowed=program.config.get('ltcm_window_residency', False),
-            target_readers=getattr(program, 'ffn_row_readers', None))
+            windowed=program.config.get('ltcm_window_residency', False))
     peer_groups = []
     if dynamic and program.config.get('ltcm_peer_activations'):
         peer_groups = write_peer_activations(path, tasks, views, tensor, consumers,

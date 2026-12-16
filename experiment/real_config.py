@@ -12,9 +12,13 @@ sys.path.insert(0,str(ROOT/'test/golem/architecture'))
 from noc_builder import MeshNoCBuilder
 
 path=Path(os.environ['HYBRID_PROGRAM']).parent
-config=json.loads((path/'manifest.json').read_text())['config']
+from persistent_policy import parameters
+manifest=json.loads((path/'manifest.json').read_text())
+config=manifest['config']
 if config.get('ltcm_prefill_a_overlap', False):
     raise ValueError('ltcm_prefill_a_overlap was withdrawn: the extra A gathering buffer had no modeled hardware allocation')
+if config.get('ltcm_direct_packed_weights', False):
+    raise ValueError('ltcm_direct_packed_weights was withdrawn: SRAM write-port contention was unverified')
 count=config['managers'];workers=count*4
 node_mib=config.get('hbm_node_mib',128);node_bytes=node_mib<<20
 sst.setProgramOption('timebase','1ps')
@@ -30,6 +34,11 @@ noc=MeshNoCBuilder(width,6,local_ports=1,link_bw=bw,xbar_bw=xbar_bw,flit_size='7
                    input_buf_size='128KB',output_buf_size='128KB',num_vns=3,
                    verify_topology=False).build()
 c=sst.Component('hybrid_request','hybrid.Driver')
+c.addParams(parameters(manifest))
+c.addParam('ltcm_direct_replicas',int(config.get('ltcm_direct_replicas',False)))
+c.addParam('ltcm_early_second_window',int(config.get('ltcm_early_second_window',False)))
+c.addParam('ltcm_protect_dma_window',int(config.get('ltcm_protect_dma_window',False)))
+c.addParam('observe_dma_pages',int(config.get('observe_dma_pages',False)))
 c.addParams({'attention_task_completion':int(config.get('attention_task_completion',False)), 'attention_q_reuse':int(config.get('attention_q_reuse',False)), 'attention_packed_local':int(config.get('attention_packed_local',False)), 'attention_kv_cache':int(config.get('attention_kv_cache',False)), 'attention_kv_prefetch':int(config.get('attention_kv_prefetch',False)), 'attention_deep':int(config.get('attention_deep',False)), 'attention_concurrent':int(config.get('attention_concurrent',False)), 'optimized_dataflow':int(config.get('optimized_dataflow',False)), 'dataflow_dir':str(Path(os.environ['HYBRID_PROGRAM']).parent)})
 c.addParams({'managers':count,'program':os.environ['HYBRID_PROGRAM'],
              'output':os.environ['HYBRID_OUTPUT'],'trace':os.environ['HYBRID_TRACE'],
@@ -66,8 +75,11 @@ c.addParams({'managers':count,'program':os.environ['HYBRID_PROGRAM'],
              'ltcm_prefill_graph_a_reuse':int(config.get('ltcm_prefill_graph_a_reuse',False)),
              'ltcm_credit_retained_workspace':int(config.get('ltcm_credit_retained_workspace',False)),
              'ltcm_consumer_admission':int(config.get('ltcm_consumer_admission',False)),
+             'ltcm_unified_sram_admission':int(config.get('ltcm_unified_sram_admission',False)),
+             'ltcm_qk_workspace_progress':int(config.get('ltcm_qk_workspace_progress',False)),
+             'ltcm_defer_down_protection':int(config.get('ltcm_defer_down_protection',False)),
+             'ltcm_reuse_active_demand_landing':int(config.get('ltcm_reuse_active_demand_landing',False)),
              'ltcm_split_c_protection':int(config.get('ltcm_split_c_protection',False)),
-             'ltcm_direct_packed_weights':int(config.get('ltcm_direct_packed_weights',False)),
              'ltcm_attention_tile_lookahead':int(config.get('ltcm_attention_tile_lookahead',False)),
              'ltcm_prefill_direct_a':int(config.get('ltcm_prefill_direct_a',False)),
              'ltcm_prefill_precise_a':int(config.get('ltcm_prefill_precise_a',False)),
@@ -117,6 +129,10 @@ for w in range(workers):
                            'directory_entries': config.get('ltcm_directory_entries', 64),
                            'length_encoding': config.get('ltcm_length_encoding', 'bytes'),
                            'rtl_timing': int(config.get('ltcm_rtl_timing', False)),
+                           'rtl_pipeline': int(config.get('ltcm_rtl_pipeline', False)),
+                           'rtl_direct': int(config.get('ltcm_rtl_direct', False)),
+                           'rtl_stream': int(config.get('ltcm_rtl_stream', False)),
+                           'rtl_split': int(config.get('ltcm_rtl_split', False)),
                            'fast_single_frame': int(config.get('ltcm_fast_single_frame', True))})
     a=c.setSubComponent('tile_unit','golem.TileUnitArray',w)
     a.addParams({'verbose':0,'core_id':w,'clock':'1GHz','numTileUnits':64,

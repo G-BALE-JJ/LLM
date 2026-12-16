@@ -93,6 +93,10 @@ public:
         {"page_bytes", "Allocation frame size in bytes", "4096"},
         {"directory_entries", "Number of active object slots", "64"},
         {"length_encoding", "Object length representation (bytes or tail)", "bytes"},
+        {"rtl_direct", "Commit standalone one-page checks during descriptor validation", "0"},
+        {"rtl_stream", "One ordered all-segment translation per cycle", "0"},
+        {"rtl_split", "Independent allocation, run retirement and access sequencers", "0"},
+        {"rtl_pipeline", "Use staged RTL issue and completion edges", "0"},
         {"rtl_timing", "Use the 4 KiB Verilator-calibrated controller timing", "0"},
         {"ports", "Maximum in-flight translation and data transactions", "64"},
         {"fast_single_frame", "Use the two-stage priority encoder for single-frame allocation", "1"})
@@ -111,7 +115,8 @@ public:
     DirectoryLimit directoryLimit() const override { return directoryLimit_; }
     size_t liveDmaEntries() const override { return liveDmaEntries_; }
     bool canReserve() const override {
-        return cycle_ >= allocationAvailable_ && (!rtlTiming_ || !reclaimedThisCycle_);
+        return (split_ || issueEdge()) && cycle_ >= allocationAvailable_ &&
+               (!rtlTiming_ || !reclaimedThisCycle_) && !retiring_;
     }
     bool valid(uint64_t handle, size_t bytes) const override;
     bool allocated(uint64_t handle) const override { return lookup(handle) != nullptr; }
@@ -141,6 +146,7 @@ private:
         size_t length = 0;
         unsigned pins = 0;
         unsigned count = 0;
+        uint64_t retireAfter = 0;
         bool closing = false;
         Use use = Use::DMA;
         std::array<Run, 8> runs{};
@@ -176,6 +182,26 @@ private:
     unsigned maxSegments_;
     bool fastSingleFrame_;
     bool rtlTiming_;
+    bool direct_;
+    uint64_t singleGrants_ = 0, singleDma_ = 0, singleDmaCycles_ = 0;
+    bool stream_;
+    bool split_;
+    uint64_t lastIssue_ = UINT64_MAX;
+    uint64_t waitPublish_ = 0, waitExtend_ = 0, waitCredit_ = 0;
+    uint64_t waitPort_ = 0, waitPhase_ = 0, waitWalker_ = 0;
+    unsigned interval_;
+    // Each live slot can have one pending close, and each outstanding pin
+    // owns a completion credit. Both ports serialize in arrival order.
+    uint64_t closePort_ = 0, unpinPort_ = 0;
+    std::array<uint64_t, 64> releaseAt_{};
+    unsigned releaseRead_ = 0, releaseWrite_ = 0;
+    uint64_t enqueue(uint64_t& port);
+    size_t retiringSlot_ = 0;
+    uint64_t retireCycle_ = 0, nextSelection_ = UINT64_MAX;
+    bool retiring_ = false;
+    bool issueEdge() const { return stream_ || interval_ == 1 || cycle_ % interval_ == 1; }
+    // A request sampled on phase zero commits on the final edge.
+    uint64_t latency(uint64_t steps) const { return split_ ? steps : steps * interval_ + interval_ - 1; }
     bool reclaimedThisCycle_ = false;
     std::ofstream trace_;
     std::array<uint64_t, 8> roleArea_{};

@@ -1,6 +1,6 @@
 # Prefill 的 C 保护、权重 DMA 与 Attention 预取联合实验
 
-> **权重直达性能结果已撤回。** 当前实现经 LTCM 管理器翻译后调用 `dma_read_from_host_to_globalmem` 写入 B 槽，没有经过 `localWriteAsync`，因此未建模或验证该 DMA 写入与本地 SRAM 写端口的仲裁和带宽竞争。下文中所有启用权重直达的配置，包括组合配置，其延迟、等待和驻留测量均只作为原始诊断记录，不作为硬件性能结论或优化验收依据。功能正确性检查仍可作为该模拟路径的验证记录。此开关保持非默认，恢复性能结论前需先验证可实现的硬件通路并补齐端口模型，再运行整图实验。
+> **权重直达性能结果已撤回。** 实验实现经 LTCM 管理器翻译后调用 `dma_read_from_host_to_globalmem` 写入 B 槽，本地 SRAM 写端口的仲裁和带宽竞争尚未得到验证。所有启用权重直达的配置及其测量仅供历史诊断。实验实现和开关已从当前代码移除，可在历史提交 `e4164e5` 查阅。
 
 在同一 SST 构建中对 S512 和 S1024 各运行五组。标准调度组启用残差目录合并。其余四组均启用现有的消费者准入与拆分 C 保护，分别运行原供数策略、权重直达、Attention 预取和两项组合。每核保有 2 MiB LTCM、4 KiB 页、64 个目录项、每项最多 8 段和原有 DMA 额度。C 保护与回收沿用已验证的 LTCM RTL 事务及 SST 校准时序。
 
@@ -33,13 +33,13 @@ S512 权重直达组的普通 DMA 页落地等待从 C 保护组的 7,639 降至
 
 S512 的 Attention 预取候选与对应的保护组任务时间线逐字节一致。S1024 的组合组包含已撤回的权重直达路径，其时间线和指标只保留为原始诊断记录，不用于判断 Attention 预取的整图性能影响。
 
-按 KV commit 末任务到 Attention 末任务采样的权重直达及组合组驻留值属于已撤回配置的原始记录，不用于支持性能或利用率结论。Attention 预取仍为实验选项，权重直达开关保持关闭。
+按 KV commit 末任务到 Attention 末任务采样的权重直达及组合组驻留值属于已撤回配置的原始记录。Attention 预取仍为实验选项。
 
 10 组整图的张量逐位、KV 精确、架构和页归还审计均通过，42 项 Python 回归通过。四个 S1024 C 保护组各有 32 笔 112 页认领，均在对应消费者派发前完成，认领路径无页、目录或段拒绝。 [S512 数据](../experiment/results/ltcm_prefill_combined_20261210/s512-summary.json) · [S1024 数据](../experiment/results/ltcm_prefill_combined_20261210/s1024-summary.json)
 
 ## 复算
 
-在 LLM 仓库根目录运行。每个长度按顺序传入标准调度、C 保护、仅 DMA、仅 Attention、组合五个目录。
+以下命令记录原实验的复算方式，依赖历史提交 `e4164e5` 和本地实验归档中的 `replay.sh`、`analyze.py` 及输入文件。每个长度按顺序传入标准调度、C 保护、仅 DMA、仅 Attention、组合五个目录。
 
 ```bash
 archive=experiment/results/ltcm_prefill_combined_20261210

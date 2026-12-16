@@ -8556,11 +8556,6 @@ public:
         }
     }
 
-    void prepareAttentionClusterPvOutput() {
-        if (!attentionWorker_) return;
-        startAttentionClusterPvComputation();
-    }
-
     void startAttentionClusterPvComputation() {
         if (!attentionWorker_) return;
         AttentionWorkerState& state = *attentionWorker_;

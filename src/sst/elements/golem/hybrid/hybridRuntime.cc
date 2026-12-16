@@ -1,5 +1,7 @@
 #include <sst/elements/golem/hybrid/residentTensor.h>
 #include <sst/elements/golem/hybrid/prefillInputCache.h>
+#include <sst/elements/golem/hybrid/persistentPrefill.h>
+#include <sst/elements/golem/hybrid/persistentDescriptor.h>
 #include <set>
 #include <sst/elements/golem/ltcm/ltcm.h>
 #include <sst/core/component.h>
@@ -51,6 +53,7 @@ public:
  };
  struct TaskStorage {
   uint64_t task=UINT64_MAX, grant=0, a=0, b=0, c=0, score=0, cohort=0;
+  bool queryHit=false;
  };
  static constexpr size_t peerPieceRows=16, peerPieceCols=512, peerRows=64, peerCols=8192;
  static constexpr size_t peerChunkBytes=peerPieceRows*128, peerChunks=peerPieceCols/64;
@@ -78,6 +81,7 @@ public:
   std::array<TaskStorage,2> workspace{};
   std::array<PeerDestination,2> destinations{};
   size_t pendingPrerequisites=0;
+  uint64_t firstProtectionCycle=0;
   uint64_t grant=0, transferBytes=0, firstRead=0, lastAck=0;
   unsigned retired=0;
  };
@@ -91,7 +95,7 @@ public:
  std::vector<std::vector<size_t>> peerDownPrerequisiteGroups;
  bool streamPeerDown=false;
  bool windowPeerA=false,deferWindowC=false;
- bool retryDownWindow=false, downTrace=false;
+ bool retryDownWindow=false, downTrace=false, earlySecondWindow=false;
  bool downBReadOrder=false, downPrivateC=false;
  struct GemmInputTiles {
   std::vector<uint32_t> pendingWriters;
@@ -145,7 +149,7 @@ public:
  std::vector<std::vector<std::pair<size_t,size_t>>> exchangeByReader;
  std::map<uint64_t,ExchangeTransfer> exchangeTransfers;
  std::vector<size_t> exchangePages, exchangeEntries;
- bool delayedExchanges=false;
+ bool delayedExchanges=false, directReplicas=false;
  std::vector<std::set<std::pair<size_t,size_t>>> deferredCandidates;
  std::vector<bool> deferredFilling,exchangeReaderDispatched;
  bool estimateExchangeWindow=false, requireExchangeReuse=false;
@@ -175,6 +179,10 @@ public:
   LTCMManager* allocator=nullptr;
   LTCM* mappedMemory=nullptr;
   TaskStorage primaryStorage, secondaryStorage;
+  PersistentPrefill<LTCMManager> pool;
+  uint64_t bindingReady=0;
+  uint64_t mappedBytes=0, mappedTiles=0, mappedAcks=0;
+  uint64_t priorPrimary=UINT64_MAX, resumed=0, controlBytesSaved=0;
   uint64_t retainedA=0;
   LogitsLookahead logits;
   PrefillWeightLookahead prefillWeight;
@@ -184,6 +192,7 @@ public:
   std::array<uint64_t,2> prefillWeightFill{};
   uint64_t workspaceWaitTask=UINT64_MAX;
   uint64_t protectedConsumer=UINT64_MAX;
+  uint64_t lastDeniedReclaimed=0;
   size_t lastDeniedPages=SIZE_MAX,lastDeniedEntries=SIZE_MAX;
   LTCMManager::ReserveResult workspaceDenial=LTCMManager::ReserveResult::Busy;
   uint64_t start=0,submitted=0,computeEnd=0,r=0,w=0,generation=0;};
@@ -221,11 +230,13 @@ public:
    require(taskTimeline.good() && admissionTimeline.good(),"cannot open LTCM timeline");
    taskTimeline<<"task,worker,mode,kind,operation,output_address,ready_cycle,last_dependency,"
        "grant_cycle,dispatch_cycle,worker_start_cycle,first_matrix_read_cycle,"
-       "first_matrix_ack_cycle,worker_end_cycle,retire_cycle,lane_denials,cohort_denials,allocator_busy_denials\n";
+       "first_matrix_ack_cycle,worker_end_cycle,retire_cycle,lane_denials,cohort_denials,allocator_busy_denials,"
+       "qk_operand,qk_route,qk_bytes,qk_spans,qk_selected,qk_submitted,qk_landed,qk_fresh,q_hit,q_capture_cycle\n";
    admissionTimeline<<"event,cycle,worker,task,path,result,page_headroom,directory_headroom,"
        "grant_cycle,requests,handles,occupied_frames,closing_entries,reclaimable_entries,"
        "pages_until_next_entry,activation_entries,weight_entries,accumulator_entries,score_entries,"
-       "kv_entries,dma_entries,output_entries,cohort_entries,closing_handles,object_task,object_address,progress_requests,directory_limit\n";
+       "kv_entries,dma_entries,output_entries,cohort_entries,closing_handles,object_task,object_address,progress_requests,directory_limit,"
+       "progress_mode,available_pages_before,available_entries_before,reclaimed_frames_before\n";
   }
   dynamicLtcm=p.find<int>("dynamic_ltcm",0)!=0;
   parallelPrefillVRead=p.find<int>("ltcm_prefill_parallel_v_read",0)!=0;
@@ -272,6 +283,42 @@ public:
            "early release requires dynamic LTCM and pure Prefill");
    earlyScoreClosed.assign(tasks.size(),SIZE_MAX);
   }
+  persistentQueries=p.find<unsigned>("persistent_q_tiles",0);
+  persistAttention=p.find<int>("persistent_attention",0)!=0;
+  persistFfn=p.find<int>("persistent_ffn",0)!=0;
+  adaptivePools=p.find<int>("persistent_adaptive",0)!=0;
+  protectDmaWindow=p.find<int>("ltcm_protect_dma_window",0)!=0;
+  persistLeader=p.find<int>("persistent_leader",0)!=0;
+  persistContext=p.find<int>("persistent_context",0)!=0;
+  mappedWeights=p.find<unsigned>("persistent_weights",0);
+  if(mappedWeights)require(mappedWeights<=2 && !p.find<int>("ltcm_logits_prefetch",0) &&
+      !p.find<int>("ltcm_prefill_timed_weight",0) && !p.find<int>("ltcm_prefill_global_lookahead",0),
+      "mapped B conflicts with first-weight lookahead");
+  if(persistContext)require(persistAttention || persistFfn,"missing persistent group");
+  if(persistLeader)
+   require(reuseSetting("GOLEM_REUSE_WINDOW_PREFETCH_SLOTS",4,4)==4,"leader B requires four slots");
+  if(persistentQueries || persistAttention || persistFfn || persistLeader || mappedWeights){
+   require(dynamicLtcm && taskCompletion && !qReuse && !earlyPrefillRelease &&
+           persistentQueries<=Pool::maxQueries &&
+           std::none_of(tasks.begin(),tasks.end(),[](const Task& t){return t[2]!=0;}),
+           "Persistent bindings require dynamic pure Prefill with task fences");
+  }
+  if(persistentQueries){
+   queryReaders.resize(managers.workers());
+   for(const auto& task:tasks)if(canKeepQuery(task))++queryReaders[task[1]][queryKey(task)];
+  }
+  if(p.find<int>("persistent_trace",0)){
+   require(!timeline.empty(),"fragment observation requires task timeline");
+   fragmentTimeline.open(tracePath+".qk_fragments.csv");
+   require(fragmentTimeline.good(),"cannot open QK fragment trace");
+   fragmentTimeline<<"worker,task,index,bytes,queued,selected,submitted,landed,ack,fresh,last,"
+                    "window_full,allocator_busy,pages,directory,segments\n";
+  }
+  if(p.find<int>("observe_dma_pages",0)){
+   pagePressure.open(tracePath+".dma_pages.csv");
+   require(pagePressure.good(),"cannot open DMA page trace");
+   pagePressure<<"cycle,worker,queued,address,bytes,read,demand,headroom,free,protected_free,protected,active,idle\n";
+  }
   const bool reuseDmaLandings=p.find<int>("ltcm_dma_landing_reuse",0)!=0;
   require(!dynamicLtcm || (real && optimized), "dynamic LTCM requires real optimized Hybrid");
   require(!reuseDmaLandings || dynamicLtcm,"DMA landing reuse requires dynamic LTCM");
@@ -294,10 +341,16 @@ public:
    demandAdmission=policy!="existing";
    chainAdmission=policy=="attention" || policy=="all";
    demandFfn=policy=="all";
-   creditRetainedWorkspace=p.find<int>("ltcm_credit_retained_workspace",0)!=0;
-   consumerAdmission=p.find<int>("ltcm_consumer_admission",0)!=0;
-   splitCProtection=p.find<int>("ltcm_split_c_protection",0)!=0;
-   directPackedWeights=p.find<int>("ltcm_direct_packed_weights",0)!=0;
+   unifiedSramAdmission=p.find<int>("ltcm_unified_sram_admission",0)!=0;
+   qkWorkspaceProgress=p.find<int>("ltcm_qk_workspace_progress",0)!=0;
+   deferDownProtection=p.find<int>("ltcm_defer_down_protection",0)!=0;
+   reuseActiveDemandLanding=p.find<int>("ltcm_reuse_active_demand_landing",0)!=0;
+   require(!unifiedSramAdmission || demandFfn,"Unified SRAM admission requires the full Prefill policy");
+   require(!(deferDownProtection || reuseActiveDemandLanding) || unifiedSramAdmission,
+           "Down protection and active demand landing credit require unified SRAM admission");
+   creditRetainedWorkspace=unifiedSramAdmission || p.find<int>("ltcm_credit_retained_workspace",0)!=0;
+   consumerAdmission=unifiedSramAdmission || p.find<int>("ltcm_consumer_admission",0)!=0;
+   splitCProtection=unifiedSramAdmission || p.find<int>("ltcm_split_c_protection",0)!=0;
    attentionTileLookahead=p.find<int>("ltcm_attention_tile_lookahead",0)!=0;
    logitsPrefetch=p.find<int>("ltcm_logits_prefetch",0)!=0;
    globalPrefillLookahead=p.find<int>("ltcm_prefill_global_lookahead",0)!=0;
@@ -429,6 +482,10 @@ public:
     if(p.find<int>("ltcm_peer_activations",0))
      loadPeerActivations(dir+"/ltcm_peer_activations.bin");
     streamPeerDown=p.find<int>("ltcm_peer_down_stream",0)!=0;
+    earlySecondWindow=p.find<int>("ltcm_early_second_window",0)!=0;
+    require(!earlySecondWindow || (unifiedSramAdmission && protectDmaWindow &&
+            p.find<int>("ltcm_prefill_defer_window_c",0) && !prefillTileScheduling),
+            "early second window needs protected C and DMA");
     retryDownWindow=p.find<int>("ltcm_prefill_retry_down_window",0)!=0;
     downTrace=p.find<int>("ltcm_down_trace",0)!=0;
     downBReadOrder=p.find<int>("ltcm_down_b_read_order",0)!=0;
@@ -463,6 +520,9 @@ public:
     }
     protectPrefill=p.find<int>("ltcm_prefill_protect",0)!=0;
     delayedExchanges=p.find<int>("ltcm_prefill_delayed_exchanges",0)!=0;
+    directReplicas=p.find<int>("ltcm_direct_replicas",0)!=0;
+    require(!directReplicas || (delayedExchanges && unifiedSramAdmission),
+            "direct replica requires protected deferred exchanges");
     if(p.find<int>("ltcm_prefill_exchanges",0))
      loadExchanges(dir+"/ltcm_prefill_exchanges.bin");
     require(!protectPrefill || (!exchangeByReader.empty() && !peerByReader.empty()),
@@ -490,7 +550,12 @@ public:
      if(dynamicOwnershipTrace)w->allocator->enableTrace(tracePath+".ltcm.w"+std::to_string(i)+".csv");
     }
     w->network=std::make_unique<NetworkMemory>(w->ltcm,w->allocator,demandAdmission || logitsPrefetch,
-                                             !timeline.empty(),reuseDmaLandings);
+                                             !timeline.empty(),reuseDmaLandings,unifiedSramAdmission,
+                                             reuseActiveDemandLanding);
+    w->network->configurePrefill(i,p.find<unsigned>("persistent_landing",0),adaptivePools,
+       p.find<int>("persistent_finish_first",0)!=0,p.find<std::string>("persistent_q_views",""),
+       fragmentTimeline.is_open()?&fragmentTimeline:nullptr);
+    if(pagePressure.is_open())w->network->observePagePressure(pagePressure);
     if(kvFragments.is_open())w->network->enableKvTrace(kvFragments,kvLocalReads,i);
    }
    else {w->fixture=dynamic_cast<Memory*>(w->ltcm);require(w->fixture,"interface memory missing");}
@@ -530,8 +595,8 @@ public:
    for(uint32_t i=0;i<workers.size();++i)workers[i]->weightShare=std::make_unique<HybridWeightCohort>(workers[i]->ltcm,i,shareWidth,
     [this,i](uint32_t epoch,uint64_t source,uint64_t destination,std::function<void(bool)> done){
      const auto owner=weightOwners.at({i,epoch});
-     if(directPackedWeights){
-      stagePackedWeight(i,owner,source,destination,std::move(done));
+     if(mappedWeights && tasks[owner][38]){
+      landPackedB(i,owner,source,destination,[done]{done(true);});
       return;
      }
      readMatrix(i,source,1,4096,8192,2,2,[this,i,destination,done](const Bytes&b){
@@ -543,6 +608,12 @@ public:
    attentionGemmFrontier.resize(workers.size());
    for(size_t id=0;id<tasks.size();++id)
     if(tasks[id][2]==0 && tasks[id][3]==1)attentionGemmFrontier[tasks[id][1]].push_back(id);
+  }
+  if(qkWorkspaceProgress){
+   qkWorkspaceCandidates.resize(workers.size());
+   for(uint64_t id=0;id<tasks.size();++id)
+    if(prefillQk(tasks[id]) && remainingDeps[id]<=1)
+     qkWorkspaceCandidates[tasks[id][1]].insert(id);
   }
   if(real)for(uint32_t g=0;g<workers.size()/4;++g){
    auto* gm=getSubComponentSlotInfo("manager_global_memory",true)->create<GlobalMemoryAPI>(g,ComponentInfo::SHARE_NONE);
@@ -896,10 +967,19 @@ public:
                  NetworkMemory::Traffic traffic={},bool requiredLocal=false,uint64_t kvTrace=0){
   if(owner==UINT64_MAX)owner=workers[i]->task[39];
   const auto vSourceFill=kvTrace && tasks[owner][16]==2?kvTrace:0;
+  NetworkMemory::FirstRead* firstQk=nullptr;
   if(!timeline.empty() && owner<timeline.size()){
    auto& entry=timeline[owner];
    if(entry.dispatched && !entry.firstRead){
     entry.firstRead=cycle;
+    if(prefillQk(tasks[owner])){
+     firstQk=&entry.firstQk;
+     firstQk->task=owner;
+     firstQk->bytes=rows*cols*elem;
+     const auto& task=tasks[owner];
+     const bool query=a>=task[4] && a-task[4]<task[9]*task[11] && rs==task[10] && cs==task[11];
+     firstQk->operand=query?"Q":"K";
+    }
     cb=[this,owner,done=std::move(cb)](const Bytes& bytes){
      timeline[owner].firstAck=cycle;
      done(bytes);
@@ -908,6 +988,7 @@ public:
   }
   if(optimized){
    for(const auto& t:residentLive[i])if(t.covers(a,rows,cols,rs,cs,elem)){
+    if(firstQk)firstQk->route="resident";
     const bool coalesced=coalescePrefillResidentIO;
     const MatrixTransferOrder rowOrder{rows,cols,elem,false};
     const bool contiguous=packedLocal&&(cols==1||t.offset(a+cs)==t.offset(a)+elem)&&
@@ -966,6 +1047,7 @@ public:
         pieces->back().offset+pieces->back().bytes==offset)pieces->back().bytes+=elem;
      else pieces->push_back({source,offset,elem,local});
     }
+    if(any && firstQk)firstQk->route="fragments";
     const bool overlapFragments=owner<tasks.size() && ((prefillResidency && tasks[owner][2]==0) ||
                                 (overlapDownReads && tasks[owner][3]==1 &&
                                  tasks[owner][16]==0 && tasks[owner][9]>2048));
@@ -989,7 +1071,8 @@ public:
   require(!requiredLocal,"required input reached HBM");
   auto progress=[this,cb=std::move(cb)](const Bytes& bytes){lastProgress=cycle;cb(bytes);};
   taskTraffic[owner].first+=rows*cols*elem;
-  auto&w=*workers[i];if(real)w.network->readMatrix(a,rows,cols,rs,cs,elem,std::move(progress),std::move(traffic),kvTrace);else w.fixture->readMatrix(a,rows,cols,rs,cs,elem,std::move(progress));
+  if(firstQk)firstQk->route="hbm";
+  auto&w=*workers[i];if(real)w.network->readMatrix(a,rows,cols,rs,cs,elem,std::move(progress),std::move(traffic),kvTrace,firstQk);else w.fixture->readMatrix(a,rows,cols,rs,cs,elem,std::move(progress));
  }
 
  void writeResidentMatrix(uint32_t worker,ResidentTensor view,uint64_t a,uint64_t rs,uint64_t cs,
@@ -1748,7 +1831,7 @@ public:
   workspace.push_back({&TaskStorage::b,{reuseSetting("GOLEM_REUSE_WINDOW_PREFETCH_SLOTS",4,4)*8192,Use::Weight}});
   workspace.push_back({&TaskStorage::c,{(kWindowOrder?nTiles:std::min<uint64_t>(4,nTiles))*t[7]*256,Use::Accumulator}});
   const auto peers=sharedPeers.find(id);
-  if(peers!=sharedPeers.end() && worker%peers->second.size()==0)
+  if(peers!=sharedPeers.end() && worker%peers->second.size()==0 && !sharedLeaderB(t))
    workspace.push_back({&TaskStorage::cohort,{4*8192,Use::Cohort}});
   return workspace;
  }
@@ -1756,6 +1839,13 @@ public:
  bool admitPeerActivation(PeerActivation& group,uint64_t producer) {
   using Manager=LTCMManager;
   if(group.state==PeerActivation::Pending){
+   // The producer stays in the existing ready queue during the bounded wait.
+   // The first accepted A window still commits C and DMA headroom atomically.
+   if(deferDownProtection && deferWindowC && group.readerCount==1 && group.pendingPrerequisites){
+    constexpr uint64_t protectionWaitCycles=8192;
+    if(!group.firstProtectionCycle)group.firstProtectionCycle=cycle;
+    if(cycle-group.firstProtectionCycle<protectionWaitCycles)return false;
+   }
    for(unsigned side=0;side<group.readerCount;++side)
     if(!workers[tasks[group.readers[side]][1]]->allocator->canReserve())return false;
    for(unsigned side=0;side<group.readerCount;++side){
@@ -1790,7 +1880,7 @@ public:
       workers[worker]->te->endProjectionPartialBuffer();
       destination.privateCTiles=0;
      }
-     if(side){
+    if(side){
       auto& allocator=*workers[tasks[group.readers[0]][1]]->allocator;
       for(auto handle:group.destinations[0].handles)if(handle)allocator.close(handle);
       for(const auto& item:gemmWorkspace(tasks[group.readers[0]][1],tasks[group.readers[0]],
@@ -1924,8 +2014,10 @@ public:
    auto progress=followingWorkspace(worker,producer,true);
    const auto normalProgress=progress.size();
    const auto protectedTask=protectPrefill?protectAttention(worker,producer,lastReader,progress):UINT64_MAX;
-   const auto result=w.allocator->reserveDetailed({{view->size(),Manager::Use::Output}},
-       headroom,headroom,handles,grant,progress);
+   const std::vector<Manager::Request> requests{{view->size(),Manager::Use::Output}};
+   const auto result=unifiedSramAdmission ?
+       reserveTask(worker,producer,"exchange",requests,headroom,headroom,handles,grant,progress) :
+       w.allocator->reserveDetailed(requests,headroom,headroom,handles,grant,progress);
    if(result!=Manager::ReserveResult::Granted){
     static constexpr const char* reasons[]={"","busy","directory","pages","segments"};
     if(protectedTask!=UINT64_MAX && progress.size()>normalProgress){
@@ -1974,8 +2066,10 @@ public:
  void recordExchangeDispatch(uint64_t reader) {
   exchangeReaderDispatched[reader]=true;
   for(const auto& [index,side]:exchangeByReader[reader]){
-   if(exchanges[index].state!=Exchange::Deferred)continue;
-   auto& replica=exchanges[index].destinations[side];
+   auto& exchange=exchanges[index];
+   // A tiled reader can dispatch before this producer picks its exchange path.
+   if(exchange.state!=Exchange::Pending && exchange.state!=Exchange::Deferred)continue;
+   auto& replica=exchange.destinations[side];
    ++replica.dispatched;
    if(!replica.firstDispatch)replica.firstDispatch=cycle;
    if(replica.publish){
@@ -2160,6 +2254,8 @@ public:
   auto progress=followingWorkspace(worker,first-1,true);
   protectAttention(worker,first-1,last,progress);
   const auto headroom=std::max<size_t>(1,w.network->demandLandingHeadroom());
+  if(unifiedSramAdmission)
+   return reserveTask(worker,first,"lookahead", {request},headroom,headroom,handles,grant,progress);
   return w.allocator->reserveDetailed({request},headroom,headroom,handles,grant,progress);
  }
 
@@ -2246,20 +2342,30 @@ public:
    replica.predictedDelay=predictedDelay;
    replica.fillLead=fillLead;
    taskTraffic[first].first+=view.size();
-   auto traffic=std::make_shared<NetworkMemory::Priority>(NetworkMemory::Priority::Prefetch);
-   w.network->readMatrix(view.address,view.rows,view.cols,view.rs,view.cs,view.elem,
-       [this,worker,index,side,handle=view.local](const Bytes& bytes){
-        localWrite(worker,handle,bytes,[this,worker,index,side]{
-         auto& readyReplica=exchanges[index].destinations[side];
-         readyReplica.publish=lastProgress=cycle;
-         if(estimateExchangeWindow)
-          updateExchangeCycles(exchangeFillCycles[worker][exchangeFillClass(readyReplica.view)],
-                               cycle-readyReplica.decision);
-         deferredFilling[worker]=false;
-         residentLive[worker].push_back(readyReplica.view);
-         if(!readyReplica.readers)closeDeferredReplica(readyReplica);
-        });
-       },std::move(traffic));
+   auto publish=[this,worker,index,side]{
+    auto& readyReplica=exchanges[index].destinations[side];
+    readyReplica.publish=lastProgress=cycle;
+    if(estimateExchangeWindow)
+     updateExchangeCycles(exchangeFillCycles[worker][exchangeFillClass(readyReplica.view)],
+                          cycle-readyReplica.decision);
+    deferredFilling[worker]=false;
+    residentLive[worker].push_back(readyReplica.view);
+    if(!readyReplica.readers)closeDeferredReplica(readyReplica);
+   };
+   // Keep the original speculative priority. Already packed rows can
+   // land in the existing granted replica, with no temporary output.
+   if(directReplicas && view.cs==view.elem && view.cols*view.elem<=view.rs){
+    w.network->readRowsInto(view.address,view.rows,view.cols*view.elem,view.rs,view.local,
+        []{return false;},[]{return false;},std::move(publish),replica.grant);
+    std::printf("[DIRECT_REPLICA] worker=%u producer=%llu bytes=%llu\n",worker,
+                (unsigned long long)exchange.output.task,(unsigned long long)view.size());
+   }else{
+    auto traffic=std::make_shared<NetworkMemory::Priority>(NetworkMemory::Priority::Prefetch);
+    w.network->readMatrix(view.address,view.rows,view.cols,view.rs,view.cs,view.elem,
+        [this,worker,handle=view.local,publish](const Bytes& bytes){
+         localWrite(worker,handle,bytes,publish);
+        },std::move(traffic));
+   }
    return true;
  }
 
@@ -2487,14 +2593,17 @@ public:
   const auto window=peerTileSegment(destination,kt);
   if(window==destination.currentWindow)return true;
   if(window!=destination.currentWindow+1)return false;
-  // Upstream GEMMs still need the allocator while their SwiGLU outputs wait
-  // for the following window. Defer lookahead until those prerequisites
-  // retire, then let the live window advance if the optional request fails.
-  const auto reclaimed=workers[worker]->allocator->reclaimedFrames();
+  // The second window is eligible once, at the first ready SwiGLU.
+  // All pages must come from the unprotected pool. Existing prerequisite
+  // scratch may use C loans, but the activation cannot depend on a loan.
+  const auto& owner=*workers[worker];
+  const bool early=earlySecondWindow && window==1 && !destination.dispatched &&
+      owner.protectedConsumer==group.readers[0] && destination.lastWindowAttempt!=window;
+  const auto reclaimed=owner.allocator->reclaimedFrames();
   const bool capacityChanged=retryDownWindow && reclaimed!=destination.lastWindowReclaimedFrames;
-  if(!destination.handles[window] && !group.pendingPrerequisites &&
+  if(!destination.handles[window] && (early || !group.pendingPrerequisites) &&
      (destination.lastWindowAttempt!=window || capacityChanged)){
-   if(consumerAdmission && !destination.dispatched)return false;
+   if(consumerAdmission && !destination.dispatched && !early)return false;
    destination.lastWindowAttempt=window;
    destination.lastWindowReclaimedFrames=reclaimed;
    std::vector<uint64_t> handles;
@@ -2506,7 +2615,7 @@ public:
     const auto& w=*workers[worker];
     const auto available=w.allocator->available();
     const auto page=w.allocator->allocationPageBytes();
-    const auto dma=w.network->demandLandingHeadroom();
+    const auto dma=early?NetworkMemory::slots:w.network->demandLandingHeadroom();
     if(available.pages<(peerInputBytes/peerSegments+dma*LTCMManager::pageBytes)/page ||
        available.entries<1+dma){
      if(destination.lastBudgetDeferredWindow!=window){
@@ -2519,7 +2628,7 @@ public:
    }
    const auto progress=retiresBeforeFollowing?std::vector<Manager::Request>{}:
                                             followingWorkspace(worker,group.readers[0]);
-   const auto result=reserveTask(worker,producer,"peer_a_lookahead",
+   const auto result=reserveTask(worker,producer,early?"peer_a_early":"peer_a_lookahead",
        {{peerInputBytes/peerSegments,Manager::Use::Output}},1,1,handles,grant,progress,
        Manager::Progress::Check,retiresBeforeFollowing);
    if(result==LTCMManager::ReserveResult::Granted){
@@ -2844,6 +2953,102 @@ public:
   return &attentionContinuations[byTask[id]];
  }
 
+ using Pool=PersistentPrefill<LTCMManager>;
+ using Phase=Pool::Group;
+ bool persistAttention=false, persistFfn=false, adaptivePools=false;
+ bool persistLeader=false, persistContext=false;
+ bool protectDmaWindow=false;
+ unsigned mappedWeights=0;
+ bool sharedLeaderB(const Task& t) const {
+  // Full-K Gate/Up and Down only. All cohort members use a four-slot B ring.
+  return persistLeader && t[2]==0 && t[3]==1 && !t[16] && !t[31] && t[7]==64 &&
+         ((t[9]==2048 && t[14]==16384) || t[9]==8192);
+ }
+ size_t persistentQueries=0;
+ std::ofstream fragmentTimeline,pagePressure;
+ std::vector<std::map<Pool::Query,size_t>> queryReaders;
+ static Pool::Query queryKey(const Task& t) { return {t[4],t[7],t[9],t[10],t[11]}; }
+ bool canKeepQuery(const Task& t) const {
+  return persistentQueries && prefillQk(t) && t[9]==64 && t[11]==2 && t[10]>=128;
+ }
+ Phase persistentPhase(uint64_t id) const {
+  const auto& t=tasks[id];
+  if(t[2])return Phase::None;
+  if(persistFfn && ((!ffnGroupByTask.empty() && ffnGroupByTask[id]!=SIZE_MAX) ||
+                    (t[3]==2 && t[16]==6)))return Phase::Ffn;
+  if((persistAttention || persistentQueries) &&
+     ((t[3]==1 && (t[16]==1 || t[16]==2)) || t[3]==4 || (t[3]==2 && t[16]==4) ||
+      (!attentionByProducer.empty() && attentionByProducer[id]!=SIZE_MAX)))return Phase::Attention;
+  return Phase::None;
+ }
+ void changePhase(Worker& w, Phase next) {
+  w.pool.reset(next,cycle,[&](uint64_t handle){w.allocator->close(handle);});
+ }
+ void parkHandle(uint32_t worker,uint64_t id,uint64_t handle,size_t bytes,LTCMManager::Use use,
+                 Pool::Query key={}) {
+  auto& w=*workers[worker];
+  const auto phase=persistentPhase(id);
+  const auto close=[&](uint64_t h){w.allocator->close(h);};
+  const bool eligible=phase==Phase::Attention?(persistAttention || key[1]):
+       phase==Phase::Ffn && (use==LTCMManager::Use::Weight || use==LTCMManager::Use::Accumulator ||
+                            use==LTCMManager::Use::Cohort);
+  if(!eligible || phase!=w.pool.group() || w.workspaceWaitTask!=UINT64_MAX){
+   close(handle);return;
+  }
+  // Borrowed scratch always returns before a protected Down can claim.
+  // Even an independently owned idle page is expendable under pressure.
+  const auto free=w.allocator->available();
+  if(free.progressPending || free.pages<2 || free.entries<2 ||
+     (adaptivePools && (free.pages<32 || free.entries<6))){
+   close(handle);return;
+  }
+  const auto limit=adaptivePools && (free.pages<128 || free.entries<16)?
+                   std::min<size_t>(persistentQueries,2):persistentQueries;
+  w.pool.park({handle,bytes,use,key},limit,cycle,close);
+ }
+
+ // Resolve software bindings for an ordinary task reservation. The original
+ // manager arbitrates all unmatched descriptors and progress trials. Nothing
+ // leaves the idle list on a failed transaction, including a partial match.
+ LTCMManager::ReserveResult reserveBound(Worker& w,uint64_t id,
+     const std::vector<LTCMManager::Request>& requests,size_t pages,size_t entries,
+     std::vector<uint64_t>& handles,uint64_t& grant,
+     const std::vector<LTCMManager::Request>& guarded) {
+  using Result=LTCMManager::ReserveResult;
+  Pool::Mask taken;
+  std::vector<size_t> indices;
+  std::vector<LTCMManager::Request> missing;
+  for(const auto& r:requests){
+   Pool::Query key{};
+   if(r.use==LTCMManager::Use::Activation && canKeepQuery(tasks[id]))key=queryKey(tasks[id]);
+   const auto slot=w.pool.find(r,key,taken);
+   indices.push_back(slot);
+   if(slot==Pool::capacity)missing.push_back(r);
+   else taken.set(slot);
+  }
+  std::vector<uint64_t> fresh;
+  const auto result=w.allocator->reserveDetailed(missing,pages,entries,fresh,grant,guarded);
+  if(result!=Result::Granted)return result;
+  handles.clear();
+  size_t cursor=0;
+  for(size_t i=0;i<indices.size();++i){
+   if(indices[i]==Pool::capacity){handles.push_back(fresh.at(cursor++));continue;}
+   const auto handle=w.pool.take(indices[i],cycle);
+   require(w.allocator->ready(handle),"unpublished retained workspace");
+   handles.push_back(handle);
+   if(requests[i].use==LTCMManager::Use::Activation && canKeepQuery(tasks[id]))
+    w.primaryStorage.queryHit=true;
+  }
+  // Charge the serialized manager-side binding service, one descriptor per
+  // cycle. The task still traverses dispatch and completion on the real NoC.
+  if(taken.any()){
+   w.bindingReady=std::max(cycle,w.bindingReady)+taken.count();
+   grant=std::max(grant,w.bindingReady);
+   ++w.pool.stats.bindings;
+  }
+  return result;
+ }
+
  LTCMManager::ReserveResult reserveTask(uint32_t worker,uint64_t id,const char* path,
      std::vector<LTCMManager::Request> requests,size_t pages,size_t entries,
      std::vector<uint64_t>& handles,uint64_t& grant,
@@ -2853,7 +3058,8 @@ public:
   auto& allocator=*w.allocator;
   const bool unified=demandAdmission && (demandFfn || std::strcmp(path,"ffn_joint")!=0);
   std::vector<LTCMManager::Request> nextWorkspace;
-  const bool auxiliary=std::strcmp(path,"kv")==0 || std::strcmp(path,"logits_prefetch")==0;
+  const bool auxiliary=std::strcmp(path,"kv")==0 || std::strcmp(path,"logits_prefetch")==0 ||
+      std::strcmp(path,"lookahead")==0 || std::strcmp(path,"exchange")==0;
   const bool consumerWindow=std::strcmp(path,"consumer_window")==0;
   const bool mandatory=std::strcmp(path,"workspace")==0 || std::strcmp(path,"peer_window_c")==0 ||
                        mode==LTCMManager::Progress::Claim;
@@ -2864,9 +3070,12 @@ public:
   }else if(unified){
    pages=entries=mode==LTCMManager::Progress::Claim?0:w.network->demandLandingHeadroom();
    if(mandatory)pages=entries=std::min<size_t>(entries,1);
+   if(unifiedSramAdmission && !mandatory)
+    pages=entries=std::max(w.network->minimumDemandLanding(),entries);
    if(!mandatory && progress.empty() && !retiresBeforeFollowing){
     const bool creditHandoff=creditRetainedWorkspace &&
-        (std::strcmp(path,"ffn_joint")==0 || std::strcmp(path,"outputs")==0) &&
+        (std::strcmp(path,"ffn_joint")==0 || std::strcmp(path,"outputs")==0 ||
+         (unifiedSramAdmission && std::strcmp(path,"resident_extend")==0)) &&
         tasks[id][3]==1 && (w.retainedA || std::any_of(requests.begin(),requests.end(),
           [](const auto& request){return request.use==LTCMManager::Use::Activation;}));
     nextWorkspace=followingWorkspace(worker,id,false,creditHandoff,
@@ -2876,13 +3085,15 @@ public:
   const auto& guarded=nextWorkspace.empty()?progress:nextWorkspace;
   if(consumerAdmission && std::strcmp(path,"peer_activation")==0 &&
      mode==LTCMManager::Progress::Protect)pages=entries=std::max<size_t>(1,pages);
-  const auto available=consumerAdmission?allocator.available():LTCMManager::Available{};
+  const auto available=consumerAdmission || !timeline.empty()?allocator.available():LTCMManager::Available{};
+  const auto reclaimed=allocator.reclaimedFrames();
   const auto retryPages=mode==LTCMManager::Progress::Claim?available.borrowablePages:available.pages;
   if(consumerAdmission && mandatory && w.workspaceWaitTask==id){
    using Result=LTCMManager::ReserveResult;
    if((w.workspaceDenial==Result::Pages && retryPages<=w.lastDeniedPages) ||
       (w.workspaceDenial==Result::Directory && available.entries<=w.lastDeniedEntries) ||
-      (w.workspaceDenial==Result::Segments && available.pages<=w.lastDeniedPages))
+      (w.workspaceDenial==Result::Segments &&
+       (unifiedSramAdmission?reclaimed==w.lastDeniedReclaimed:available.pages<=w.lastDeniedPages)))
     return Result::Busy;
   }
   // A local prerequisite retires before the protected consumer can claim C.
@@ -2895,7 +3106,12 @@ public:
    using Use=LTCMManager::Use;
    const auto page=allocator.allocationPageBytes();
    const auto countPages=[page](size_t bytes){return (bytes+page-1)/page;};
-   auto required=countPages(std::max<size_t>(1,pages)*LTCMManager::pageBytes);
+   // Compile-time policy alternative for the existing prerequisite path.
+   // Use the full DMA window in the existing loan calculation. Only
+   // private scratch can borrow. Keep mandatory admission at its normal
+   // minimum so that the last prerequisite can still make progress.
+   const auto demandFloor=protectDmaWindow ? NetworkMemory::slots : size_t{1};
+   auto required=countPages(std::max(demandFloor,pages)*LTCMManager::pageBytes);
    for(const auto& request:requests)required+=countPages(request.bytes);
    for(const auto& request:guarded)required+=countPages(request.bytes);
    auto borrowable=available.borrowablePages;
@@ -2909,12 +3125,20 @@ public:
     required-=frames;
    }
   }
-  const auto result=allocator.reserveDetailed(requests,pages,entries,handles,grant,guarded,mode);
+  const bool bind=w.pool.count() && w.pool.group()==persistentPhase(id) &&
+       mode==LTCMManager::Progress::Check && tasks[id][1]==worker && !requests.empty() &&
+       (std::strcmp(path,"workspace")==0 || std::strcmp(path,"outputs")==0 ||
+        std::strcmp(path,"attention_pair")==0 || std::strcmp(path,"ffn_joint")==0);
+  const auto result=bind?reserveBound(w,id,requests,pages,entries,handles,grant,guarded):
+       allocator.reserveDetailed(requests,pages,entries,handles,grant,guarded,mode);
+  if(result!=LTCMManager::ReserveResult::Granted && result!=LTCMManager::ReserveResult::Busy &&
+     !auxiliary && w.pool.count())changePhase(w,w.pool.group());
   if(consumerAdmission && mandatory &&
      (w.workspaceWaitTask==UINT64_MAX || w.workspaceWaitTask==id)){
    w.workspaceDenial=result;
    w.lastDeniedPages=retryPages;
    w.lastDeniedEntries=available.entries;
+   w.lastDeniedReclaimed=reclaimed;
   }
   if(mandatory && result!=LTCMManager::ReserveResult::Granted &&
      result!=LTCMManager::ReserveResult::Busy)w.network->releaseIdleLandings();
@@ -2948,7 +3172,9 @@ public:
      admissionTimeline<<(unified && limit==LTCMManager::DirectoryLimit::Headroom?
          "dma":reasons[static_cast<unsigned>(limit)]);
     }
-    admissionTimeline<<'\n';
+    static constexpr const char* modes[]={"check","protect","claim"};
+    admissionTimeline<<','<<modes[static_cast<unsigned>(mode)]<<','<<available.pages<<','
+                     <<available.entries<<','<<reclaimed<<'\n';
    }
   }
   return result;
@@ -2958,6 +3184,8 @@ public:
   for(auto child:successors[id]){
    require(remainingDeps[child],failure);
    --remainingDeps[child];
+   if(qkWorkspaceProgress && remainingDeps[child]==1 && prefillQk(tasks[child]))
+    qkWorkspaceCandidates[tasks[child][1]].insert(child);
    if(delayedExchanges && remainingDeps[child]<=1)
     for(const auto& [index,side]:exchangeByReader[child])offerDeferredReplica(index,side);
    if(remainingDeps[child] || tasks[child][3]==7)continue;
@@ -2990,7 +3218,10 @@ public:
   taskTimeline<<id<<','<<t[1]<<','<<t[2]<<','<<t[3]<<','<<t[16]<<','<<t[6]<<','
       <<entry.ready<<','<<entry.lastDependency<<','<<entry.grant<<','<<submitted<<','
       <<start<<','<<entry.firstRead<<','<<entry.firstAck<<','<<end<<','<<cycle<<','
-      <<entry.laneDenials<<','<<entry.cohortDenials<<','<<entry.busyDenials<<'\n';
+      <<entry.laneDenials<<','<<entry.cohortDenials<<','<<entry.busyDenials<<','
+      <<entry.firstQk.operand<<','<<entry.firstQk.route<<','<<entry.firstQk.bytes<<','
+      <<entry.firstQk.fragments<<','<<entry.firstQk.selected<<','<<entry.firstQk.submitted<<','
+      <<entry.firstQk.landed<<','<<entry.firstQk.fresh<<','<<entry.queryHit<<','<<entry.queryCapture<<'\n';
  }
 
  void loadAttentionPartners() {
@@ -3020,22 +3251,29 @@ public:
                                                       const std::vector<LTCMManager::Request>* retiring=nullptr) const {
   std::vector<LTCMManager::Request> next;
   const auto& front=attentionGemmFrontier[worker];
-  auto candidate=std::upper_bound(front.begin(),front.end(),id);
-  while(candidate!=front.end() && taskFinished[*candidate])++candidate;
-  if(candidate!=front.end()){
-   if(windowResidency && requiredReaders[*candidate])return next;
+  auto following=std::upper_bound(front.begin(),front.end(),id);
+  while(following!=front.end() && taskFinished[*following])++following;
+  auto candidate=following==front.end()?UINT64_MAX:*following;
+  if(qkWorkspaceProgress && !creditHandoff){
+   const auto& nearQk=qkWorkspaceCandidates[worker];
+   auto qk=nearQk.begin();
+   if(qk!=nearQk.end() && *qk==id)++qk;
+   if(qk!=nearQk.end() && (*qk<candidate || !remainingDeps[*qk]))candidate=*qk;
+  }
+  if(candidate!=UINT64_MAX){
+   if(windowResidency && requiredReaders[candidate])return next;
    // A projection group already holds its next reader's workspace.
-   if(!projectionByReader.empty() && projectionByReader[*candidate]!=SIZE_MAX &&
-       projectionGroups[projectionByReader[*candidate]].state==ProjectionGroup::Local)return next;
-   const auto& task=tasks[*candidate];
+   if(!projectionByReader.empty() && projectionByReader[candidate]!=SIZE_MAX &&
+       projectionGroups[projectionByReader[candidate]].state==ProjectionGroup::Local)return next;
+   const auto& task=tasks[candidate];
    const auto& w=*workers[worker];
-   if(consumerAdmission && w.primaryStorage.task==*candidate)return next;
-   const auto* peer=consumerAdmission && !peerByReader.empty() && peerByReader[*candidate]!=SIZE_MAX?
-                    &peerActivations[peerByReader[*candidate]]:nullptr;
+   if((consumerAdmission || qkWorkspaceProgress) && w.primaryStorage.task==candidate)return next;
+   const auto* peer=consumerAdmission && !peerByReader.empty() && peerByReader[candidate]!=SIZE_MAX?
+                    &peerActivations[peerByReader[candidate]]:nullptr;
    if(peer && peer->state==PeerActivation::Local){
     const auto side=peerSide(*peer,worker);
     if(deferWindowC && peer->destinations[side].windowed && !peer->workspace[side].c &&
-       w.protectedConsumer!=*candidate)
+       w.protectedConsumer!=candidate)
      next.push_back({((task[8]+63)/64)*task[7]*256,LTCMManager::Use::Accumulator});
     return next;
    }
@@ -3043,14 +3281,14 @@ public:
    const bool retaining=w.retainedA && w.inputCacheValid;
    const bool loading=w.busy && w.primaryStorage.a && cacheablePrefillInput(w.task,w.task[39]);
    const bool reuse=countRetainedInput && (retaining || loading) && w.inputCacheTracking &&
-       cacheablePrefillInput(task,*candidate) && key==w.inputCacheKey;
+       cacheablePrefillInput(task,candidate) && key==w.inputCacheKey;
    const auto& current=tasks[id];
    // A planned handoff joins adjacent primary GEMMs with the same read-only
    // input. The current reservation either supplies A or already owns it.
    const bool handoff=creditHandoff && !graphInputReuse.empty() &&
-       (graphInputReuse[id]&2) && (graphInputReuse[*candidate]&1) &&
+       (graphInputReuse[id]&2) && (graphInputReuse[candidate]&1) &&
        key==std::array<uint64_t,5>{current[4],current[7],current[9],current[10],current[11]};
-   for(const auto& [member,request]:gemmWorkspace(worker,task,*candidate,reuse || handoff)){
+   for(const auto& [member,request]:gemmWorkspace(worker,task,candidate,reuse || handoff)){
     // The two primary GEMMs run serially on this worker. Non-retained
     // scratch from the first is closed before the handoff can reserve.
     if(handoff && retiring && member!=&TaskStorage::a &&
@@ -3061,6 +3299,10 @@ public:
    }
   }
   return next;
+ }
+
+ static bool prefillQk(const Task& task) {
+  return task[2]==0 && task[3]==1 && task[16]==1;
  }
 
  static bool attentionHandoff(const Task& task) {
@@ -3116,6 +3358,10 @@ public:
    if(!timeline.empty())++timeline[id].busyDenials;
    if(attention && !dynamicFallbackTasks.count(id))++attention->busy;
    return false;
+  }
+  if(persistAttention || persistentQueries || persistFfn){
+   const auto phase=persistentPhase(id);
+   if(phase!=w.pool.group())changePhase(w,phase);
   }
   if(auto* group=peerGroup(peerByProducer,id)){
    if(!admitPeerActivation(*group,id))return false;
@@ -3385,6 +3631,23 @@ public:
     return;
    }
   }
+  // Components have acknowledged all reads and writes before retirement.
+  // Never retain a borrowed page, a peer Down workspace or a group extension.
+  if((persistAttention || persistentQueries || persistFfn) && t[3]==1 &&
+     persistentPhase(t[39])!=Phase::None){
+   Pool::Query query{};
+   if(canKeepQuery(t)){
+    auto& readers=queryReaders[i].at(queryKey(t));
+    require(readers>0,"duplicate Q reader retirement");
+    if(--readers)query=queryKey(t);
+   }
+   for(const auto& [member,request]:gemmWorkspace(i,t,t[39],false)){
+    auto& handle=storage.*member;
+    if(!handle || (member==&TaskStorage::a && !t[16]))continue;
+    parkHandle(i,t[39],handle,request.bytes,request.use,member==&TaskStorage::a?query:Pool::Query{});
+    handle=0;
+   }
+  }
   if(storage.a){
    if(retainPrefillInput(t)&&w.inputCacheValid)w.retainedA=storage.a;
    else {
@@ -3445,12 +3708,14 @@ public:
     admissionTimeline<<"reader_close,"<<cycle<<','<<i<<','<<reader<<",output,,,,,,"
         <<record.local<<',';
     allocator.directorySnapshot(admissionTimeline);
-    admissionTimeline<<','<<record.task<<','<<record.address<<",,\n";
+    admissionTimeline<<','<<record.task<<','<<record.address<<",,,,,,\n";
    }
    live.erase(pos);
    if(output.required)return;
    auto* group=output.grouped?residentGroupFor(record.task):nullptr;
-   if(!group)allocator.close(record.local);
+   if(!group && persistAttention && persistentPhase(record.task)==Phase::Attention)
+    parkHandle(i,record.task,record.local,record.size(),LTCMManager::Use::Output);
+   else if(!group)allocator.close(record.local);
    else {
     require(group->liveMembers && group->handle==(record.local & ~LTCMManager::offsetMask),
         "invalid resident group close");
@@ -3573,6 +3838,7 @@ public:
   for(uint32_t i=0;i<workers.size();++i){
    auto& w=*workers[i];
    if(!w.mappedMemory->translationsIdle())return false;
+   if(w.pool.count())changePhase(w,Phase::None);
    closeRetained(w);
    for(auto& slot:kvSlots[i])if(slot.valid){
     require(!slot.loading && !slot.users,"LTCM KV cache still in use");
@@ -3581,6 +3847,24 @@ public:
    empty&=w.allocator->empty();
   }
   if(!empty)return false;
+  std::ofstream leases(dynamicReportPath+".persistent.csv");
+  require(leases.good(),"cannot open persistent report");
+  leases<<"worker,groups,hits,queries,q_bytes,scratch,outputs,ffn,puts,closed,peak,bindings,idle_byte_cycles,"
+          "reused_byte_cycles,read_spans,write_spans,q_first_spans,issue_slot_cycles,full_cycles,reordered,carried,resumed,control_saved,mapped_tiles,mapped_bytes,mapped_acks\n";
+  for(size_t i=0;i<workers.size();++i){
+   const auto& w=*workers[i];
+   const auto& m=w.pool.stats;
+   const auto& d=w.network->landingStats();
+   if(persistentQueries)for(const auto& [key,count]:queryReaders[i])require(!count,"missing Q reader");
+   require(m.puts==m.hits+m.closed && m.hits==m.queries+m.scratch+m.outputs+m.ffn,
+           "incomplete Prefill lease accounting");
+   leases<<i<<','<<m.switches<<','<<m.hits<<','<<m.queries<<','<<m.qBytes<<','<<m.scratch<<','
+         <<m.outputs<<','<<m.ffn<<','<<m.puts<<','<<m.closed<<','<<m.peak<<','<<m.bindings<<','
+         <<m.idleByteCycles<<','<<m.usefulByteCycles<<','<<d.readSpans<<','<<d.writeSpans<<','
+         <<d.qReadSpans<<','<<d.issueSlotCycles<<','<<d.fullCycles<<','<<d.reordered<<','<<d.carried<<','<<w.resumed<<','<<w.controlBytesSaved<<','
+         <<w.mappedTiles<<','<<w.mappedBytes<<','<<w.mappedAcks<<'\n';
+   require(w.mappedTiles==w.mappedAcks && w.mappedBytes==w.mappedAcks*8192,"weight landing did not drain");
+  }
   std::ofstream report(dynamicReportPath);
   require(report.good(),"cannot open LTCM allocation report");
   report<<"worker,cycles,claimed_frames_end,peak_frames,claimed_byte_cycles,requested_byte_cycles,"
@@ -3588,7 +3872,8 @@ public:
       "bitmap_words,translations,cache_hits,translation_backpressure,allocator_busy_cycles,allocation_backpressure,"
       "activation_byte_cycles,weight_byte_cycles,accumulator_byte_cycles,score_byte_cycles,"
       "kv_byte_cycles,dma_byte_cycles,output_byte_cycles,cohort_byte_cycles,"
-      "grant_cycles,max_grant_cycles,multirun_objects,peak_directory_entries,borrowed_byte_cycles\n";
+      "grant_cycles,max_grant_cycles,multirun_objects,peak_directory_entries,borrowed_byte_cycles,"
+      "pin_wait_publish,pin_wait_extend,pin_wait_credit,pin_wait_port,pin_wait_phase,pin_wait_walker,single_grants,single_dma,single_dma_cycles\n";
   for(uint32_t i=0;i<workers.size();++i)workers[i]->allocator->report(report,i);
   if(!timeline.empty()){
    std::ofstream dmaReport(dynamicReportPath+".dma.csv");
@@ -4196,6 +4481,30 @@ public:
    return true;
  }
 
+ // A full packed 64x64 B tile is already in the consumer's SRAM order.
+ // The destination is an existing weight/cohort slot, protected until its
+ // next fetch. Both 4 KiB fragments contend with A and all other DMA jobs.
+ // LTCM translates the handle. The GM landing queue arbitrates the shared
+ // write port and acknowledges the tile only after its last physical write.
+ void landPackedB(uint32_t i,uint64_t owner,uint64_t source,uint64_t dst,Memory::Done cb){
+  auto& w=*workers[i];
+  require(tasks[owner][38] && tasks[owner][2]==0 && !tasks[owner][16] &&
+          (dst & LTCMManager::handleBit) && w.allocator->valid(dst,8192),
+          "invalid destination for resident packed weight");
+  ++w.mappedTiles;
+  w.mappedBytes+=8192;
+  taskTraffic[owner].first+=8192;
+  const bool first=!timeline.empty() && timeline[owner].dispatched && !timeline[owner].firstRead;
+  if(first)timeline[owner].firstRead=cycle;
+  w.network->readRowsInto(source,1,8192,8192,dst,[]{return true;},[]{return false;},
+      [this,i,owner,first,cb=std::move(cb)]{
+       if(first)timeline[owner].firstAck=cycle;
+       ++workers[i]->mappedAcks;
+       lastProgress=cycle;
+       cb();
+      });
+ }
+
  void readWeight(uint32_t i,const Task&t,uint32_t nt,uint32_t kt,uint32_t tiles,Memory::Read cb,
                  NetworkMemory::Traffic traffic={}){
   auto& slot=workers[i]->prefillWeight;
@@ -4224,15 +4533,6 @@ public:
    if(kvCache&&t[2]==0&&t[16]&&nr*kr*2<=8192&&committedKV(a,nr,kr,t[13],t[12]))readKV(i,{a,nr,kr,t[13],t[12],2},std::move(cb),t[39]);
    else readMatrix(i,a,nr,kr,t[13],t[12],2,std::move(cb),t[39],std::move(traffic));
   }
- }
- void stagePackedWeight(uint32_t worker,uint64_t owner,uint64_t source,uint64_t destination,
-                        std::function<void(bool)> done){
-  Memory::checkH(source,8192);
-  taskTraffic[owner].first+=8192;
-  directPackedWeightBytes+=8192;
-  workers[worker]->network->readRowsInto(source,1,8192,8192,offsetAddress(worker,destination),
-    []{return true;},[]{return false;},
-    [this,done=std::move(done)]{lastProgress=cycle;done(true);});
  }
  void consumeLogitsLookahead(uint32_t worker) {
   auto& slot=workers[worker]->logits;
@@ -4303,6 +4603,13 @@ public:
    },
    [this,i,t](uint32_t nt,uint32_t kt,uint32_t slot,ParallelNGemv::Loaded cb){
     const auto destination=scratchB(i)+slot*8192;
+    if(mappedWeights==2 && t[38] && !t[2] && (nt+1)*64<=t[8] && (kt+1)*64<=t[9]){
+     landPackedB(i,t[39],t[5]+uint64_t(nt)*64*t[13]+uint64_t(kt)*8192,destination,
+         [this,i,destination,cb]{
+          localRead(i,destination,8192,[cb](const Bytes& bytes){cb(unpack(bytes,2));});
+         });
+     return;
+    }
     uint64_t nr=std::min<uint64_t>(64,t[8]-nt*64),kr=std::min<uint64_t>(64,t[9]-kt*64);
     readWeight(i,t,nt,kt,1,
      [this,i,nr,kr,destination,cb](const Bytes& b){
@@ -4414,7 +4721,13 @@ public:
   }else ++counts.hbm;
   const auto id=t[39];
   const bool first=!timeline.empty() && timeline[id].dispatched && !timeline[id].firstRead;
-  if(first)timeline[id].firstRead=cycle;
+  if(first){
+   timeline[id].firstRead=cycle;
+   if(prefillQk(t)){
+    auto& probe=timeline[id].firstQk;
+    probe.route="direct";probe.operand="Q";probe.bytes=t[7]*rowBytes;
+   }
+  }
   taskTraffic[id].first+=t[7]*rowBytes;
   workers[i]->network->readRowsInto(source,t[7],rowBytes,t[10],dst,std::move(demand),
     std::move(predecessorPending),
@@ -4448,6 +4761,20 @@ public:
   if(streamScratch && !gemmInputTiles[t[39]].pendingWriters.empty()){
    const auto* tiles=&gemmInputTiles[t[39]];
    inputReady=[tiles](uint32_t kt){return tiles->pendingWriters.at(kt)==0;};
+  }
+  if(w.primaryStorage.queryHit){
+   require(canKeepQuery(t) && !pinInput && aHandle,"bad persistent Q handoff");
+   directInput=[base=localAddress(i,aHandle)](uint32_t kt){
+    require(!kt,"unexpected persistent Q tile index");
+    return base;
+   };
+  }
+  if(!timeline.empty() && prefillQk(t)){
+   auto& q=timeline[t[39]];
+   q.queryHit=w.primaryStorage.queryHit;
+   inputCaptured=[this,id=t[39]](uint32_t,bool){
+    if(!timeline[id].queryCapture)timeline[id].queryCapture=cycle;
+   };
   }
   if(inputHit)directInput=[base=localAddress(i,scratchA(i)),rows=t[7]](uint32_t kt){return base+uint64_t(kt)*rows*128;};
   auto aBase=scratchA(i);
@@ -4515,7 +4842,9 @@ public:
    };
   }
   const bool shared=sharedTasks.count(t[39]);w.shareFinished=false;if(shared){
-   if(dynamicLtcm && w.primaryStorage.cohort)w.weightShare->setScratch(w.primaryStorage.cohort);
+   if(sharedLeaderB(t) && i%sharedPeers.at(t[39]).size()==0)
+    w.weightShare->bindLeaderB(uint32_t(t[5]),scratchB(i));
+   else if(dynamicLtcm && w.primaryStorage.cohort)w.weightShare->setScratch(w.primaryStorage.cohort);
    w.weightShare->begin(uint32_t(t[5]));
   }std::vector<uint32_t>tiles((t[8]+63)/64);for(uint32_t n=0;n<tiles.size();++n)tiles[n]=n;
   w.gemm->start(t[7],(t[9]+63)/64,tiles,localAddress(i,aBase),localAddress(i,scratchB(i)),localAddress(i,dynamicLtcm?w.primaryStorage.c:0xa0000),
@@ -4583,9 +4912,8 @@ public:
     if(sharedTasks.count(t[39])){
      workers[i]->weightShare->fetch(uint32_t(t[5]),t[5]+uint64_t(nt)*64*t[13]+uint64_t(kt)*8192,dst,std::move(cb));return;
     }
-    if(directPackedWeights && t[38] && t[2]==0 && !t[16] && nr==64 && kr==64 &&
-       workers[i]->prefillWeight.task!=t[39]){
-     stagePackedWeight(i,t[39],t[5]+uint64_t(nt)*64*t[13]+uint64_t(kt)*8192,dst,std::move(cb));
+    if(mappedWeights==2 && t[38] && !t[2] && nr==64 && kr==64){
+     landPackedB(i,t[39],t[5]+uint64_t(nt)*64*t[13]+uint64_t(kt)*8192,dst,[cb]{cb(true);});
      return;
     }
     // Packed B tile is column-major: each CU receives one output column.
@@ -4645,6 +4973,7 @@ public:
  }
  void retire(uint32_t i){
   auto&w=*workers.at(i);auto&t=w.task;require(w.busy&&w.replySent,"unexpected completion");
+  if(persistContext)w.priorPrimary=t[39];
   lastProgress=cycle;managers.complete(i,w.generation);
   if(optimized){uint64_t id=t[39];memoryEvent("task_complete",i,id);require(!taskFinished[id],"duplicate DAG completion");taskFinished[id]=true;++finishedTasks;if(t[2]==0){require(prefillRemaining,"Prefill count underflow");--prefillRemaining;}
    auto& weight=w.prefillWeight;
@@ -4744,7 +5073,17 @@ public:
   if(!real){launch(i,t);return;}
   managers.begin(i,Mode(t[2]),managers.generation(),concurrent);w.busy=true;w.done=false;w.replySent=false;w.submitted=cycle;
   ControlTransportMessage m;m.kind=ControlTransportMessageKind::HybridDispatch;m.workerCore=i;m.jobId=managers.generation();
-  m.tensorPayload.resize(sizeof(t));std::memcpy(m.tensorPayload.data(),&t,sizeof(t));
+  // Use the manager's last retired ID to select a descriptor template.
+  // The receiver independently reconstructs it from the existing task register.
+  if(persistContext && w.priorPrimary!=UINT64_MAX && persistentPhase(t[39])!=Phase::None &&
+     persistentPhase(w.priorPrimary)==persistentPhase(t[39])){
+   auto prior=tasks[w.priorPrimary].f;
+   prior[39]=w.priorPrimary;
+   m.tensorPayload=PersistentDescriptor::encode(prior,t.f);
+  }
+  if(m.tensorPayload.empty()){
+   m.tensorPayload.resize(sizeof(t));std::memcpy(m.tensorPayload.data(),&t,sizeof(t));
+  }
   require(managerMemory[i/4]->sendControlMessage(i,m),"dispatch transport rejected");
  }
  void receive(){
@@ -4759,8 +5098,18 @@ public:
             m.kind==ControlTransportMessageKind::HybridExchangeAck){
     receiveExchange(receiver,m);
    }else if(m.kind==ControlTransportMessageKind::HybridDispatch){
-    require(receiver<workers.size()&&m.workerCore==receiver&&m.jobId==managers.generation()&&m.tensorPayload.size()==sizeof(Task),"bad dispatch");
-    Task t;std::memcpy(&t,m.tensorPayload.data(),sizeof(t));
+    require(receiver<workers.size()&&m.workerCore==receiver&&m.jobId==managers.generation(),"bad dispatch");
+    Task t;
+    if(m.tensorPayload.size()==sizeof(Task))std::memcpy(&t,m.tensorPayload.data(),sizeof(t));
+    else {
+     auto& w=*workers[receiver];
+     require(persistContext && w.busy && w.priorPrimary!=UINT64_MAX,"unexpected continuation");
+     t.f=PersistentDescriptor::resume(w.task.f,m.tensorPayload);
+     require(t[1]==receiver && t[39]<tasks.size() && !secondary(t) &&
+             std::equal(t.f.begin(),t.f.begin()+39,tasks[t[39]].f.begin()),"bad continuation");
+     ++w.resumed;
+     w.controlBytesSaved+=sizeof(Task)-m.tensorPayload.size();
+    }
     if(secondary(t)){auto& a=asyncSoftmax[receiver];a.start=cycle;asyncSfu(receiver,t);}else launch(receiver,t);
    }else if(m.kind==ControlTransportMessageKind::HybridComplete){
     require(receiver==workers.size()+m.workerCore/4&&m.jobId==managers.generation(),"bad completion");if(concurrent&&!m.tensorPayload.empty()){retireSoftmax(m.workerCore);}else retire(m.workerCore);
@@ -4879,8 +5228,6 @@ public:
    }
    if(!real){std::ofstream f(output,std::ios::binary);f.write((char*)HBM::data.data(),HBM::data.size());require(f.good(),"output write failed");}
    if(kvCache)std::printf("[HYBRID_KV_REUSE] hits=%llu misses=%llu prefetches=%llu bytes_per_worker=131072\n",(unsigned long long)kvHits,(unsigned long long)kvMisses,(unsigned long long)kvPrefetches);
-   if(directPackedWeights)
-    std::printf("[PREFILL_DIRECT_WEIGHT] bytes=%llu\n",(unsigned long long)directPackedWeightBytes);
    event("request_end");trace.flush();if(optimized)std::printf("[HYBRID_RESIDENCY] read_bytes=%llu write_bytes=%llu capacity_bytes_per_worker=%u storage=existing_ltcm only_single_worker_consumers=1\n",(unsigned long long)residentReadBytes,(unsigned long long)residentWriteBytes,dynamicLtcm?2097152u:786432u);
    if(coordinatePrefillLookahead)std::printf("[PREFILL_LOOKAHEAD_ARBITER] contended=%llu kv_attempts=%llu kv_grants=%llu replica_attempts=%llu replica_grants=%llu weight_attempts=%llu weight_grants=%llu activation_attempts=%llu activation_grants=%llu\n",
      (unsigned long long)contendedPrefillOffers,
@@ -4974,7 +5321,9 @@ public:
     if(selected==ready[i].end())continue;
     uint64_t id=*selected;if(tasks[id][2]!=(decodeMode?1:0))continue;
     if(onlineReuse)reserveReuse(i,id);
-   ready[i].erase(id);Task t=tasks[id];t.f[39]=id;
+   ready[i].erase(id);
+   if(qkWorkspaceProgress && prefillQk(tasks[id]))qkWorkspaceCandidates[i].erase(id);
+   Task t=tasks[id];t.f[39]=id;
    if(delayedExchanges)recordExchangeDispatch(id);
    if(secondary(t))dispatchSoftmax(t);else dispatch(t);
    }
@@ -5025,6 +5374,9 @@ private:
  unsigned attentionDirectoryHeadroom=16;
  uint64_t attentionRetryCycles=64;
  struct TaskTimeline {
+  NetworkMemory::FirstRead firstQk;
+  uint64_t queryCapture=0;
+  bool queryHit=false;
   uint64_t ready=0,lastDependency=UINT64_MAX,grant=0,firstRead=0,firstAck=0;
   uint64_t laneDenials=0,cohortDenials=0,busyDenials=0;
   bool dispatched=false;
@@ -5043,9 +5395,11 @@ private:
  bool demandAdmission=false,chainAdmission=false,demandFfn=false,logitsPrefetch=false,overlapDownReads=false;
  bool creditRetainedWorkspace=false;
  bool consumerAdmission=false;
+ bool unifiedSramAdmission=false;
+ bool qkWorkspaceProgress=false,deferDownProtection=false,reuseActiveDemandLanding=false;
+ std::vector<std::set<uint64_t>> qkWorkspaceCandidates;
  bool splitCProtection=false;
- bool directPackedWeights=false,attentionTileLookahead=false;
- uint64_t directPackedWeightBytes=0;
+ bool attentionTileLookahead=false;
  uint64_t splitCProtections=0;
  uint64_t peerWindowBudgetDeferrals=0;
  bool globalPrefillLookahead=false;

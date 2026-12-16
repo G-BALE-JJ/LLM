@@ -12,6 +12,7 @@ public:
         SST_ELI_ELEMENT_VERSION(1,0,0), "LTCM fragmented read/write test", COMPONENT_CATEGORY_UNCATEGORIZED)
     SST_ELI_DOCUMENT_PARAMS(
         {"dma_credit", "Check DMA entry credits and workspace progress", "0"},
+        {"mapped_weight", "Managed DMA and local writer port conflict", "0"},
         {"dma_landing", "Exercise DMA return credits with a congested LTCM write port", "0"},
         {"geometry_segments", "Test configured geometry with the given segment limit", "0"},
         {"rtl_events", "Timestamped Verilator controller transactions", ""},
@@ -34,9 +35,11 @@ public:
             check(rtlEvents_.good(), "Could not open RTL event trace");
             allocator_->enableTrace(params.find<std::string>("rtl_free_trace", ""));
         }
+        mappedWeight_=params.find<bool>("mapped_weight",false);
         if (dmaLanding_) {
             Hybrid::HBM::data.resize(1 << 20); // Same logical bounds as the simpleMem test backend.
-            network_ = std::make_unique<Hybrid::NetworkMemory>(memory_);
+            if (mappedWeight_) memory_->bindManager(allocator_);
+            network_ = std::make_unique<Hybrid::NetworkMemory>(memory_,mappedWeight_ ? allocator_ : nullptr);
         }
         else memory_->bindManager(allocator_);
         registerClock("1GHz", new Clock::Handler2<FragmentationTest, &FragmentationTest::tick>(this));
@@ -72,6 +75,7 @@ private:
         check(cycle < (dmaLanding_ ? 8192u : 4096u), "Fragmentation test timed out");
         allocator_->tick(cycle);
         memory_->tickTranslations(cycle);
+        if (mappedWeight_) return tickMappedWeight(cycle);
         if (dmaLanding_) return tickDmaLanding(cycle);
         if (!stage_) {
             check(allocator_->reserve({{block,Use::DMA},{block,Use::Score},
@@ -159,6 +163,7 @@ private:
 
     void replayRtl(uint64_t cycle)
     {
+        allocator_->tick(cycle); // The first handshake can occur at cycle 1.
         std::string line;
         uint64_t expectedReleases = 0;
         uint64_t events = 0;
@@ -370,6 +375,50 @@ private:
 
         std::printf("LTCM geometry PASS (page=%zu, entries=%zu, segments=%u)\n", page, entries, geometrySegments_);
     }
+
+    // The responder uses a depth-one queue with 200 cycles of base latency.
+    // One control write plus two DMA writes must consume at least 3*216
+    // cycles before the B tile is published. All reads use managed handles.
+    bool tickMappedWeight(uint64_t cycle)
+    {
+        constexpr uint64_t page=4096;
+        if (stage_==0 && allocator_->canReserve()) {
+            check(allocator_->reserve({{2*page,Use::Weight},{page,Use::Activation}},
+                    1,handles_,grant_), "weight test allocation");
+            stage_=1;
+        } else if (stage_==1 && cycle>=grant_) {
+            stage_=2;
+            network_->localWrite(handles_[0],Hybrid::Memory::Bytes(2*page,0xa5),[this]{stage_=3;});
+        } else if (stage_==3) {
+            stage_=4;
+            issueCycle_=cycle;
+            network_->localWrite(handles_[1],Hybrid::Memory::Bytes(page,0x5a),[this]{blockerAck_=true;});
+            // Both 4 KiB test fragments route to simpleMem node zero.
+            network_->readRowsInto(0,2,page,4*page,handles_[0],[]{return true;},[]{return false;},
+                [this]{check(blockerAck_,"DMA passed a pending control write");stage_=5;});
+        } else if (stage_==5) {
+            check(cycle>=issueCycle_+3*216,"DMA bypassed the single LTCM write port");
+            std::printf("Managed B landing serialized cycles=%llu\n",
+                        (unsigned long long)(cycle-issueCycle_));
+            stage_=6;
+            network_->localRead(handles_[0],2*page,[this](const auto& bytes){
+                check(bytes==Hybrid::Memory::Bytes(8192,0),"partial B tile became visible");
+                network_->localRead(handles_[1],4096,[this](const auto& bytes){
+                    check(bytes==Hybrid::Memory::Bytes(4096,0x5a),"control write lost");
+                    for (const auto h:handles_) allocator_->close(h);
+                    stage_=7;
+                });
+            });
+        } else if (stage_==7 && network_->idle() && memory_->translationsIdle() && allocator_->empty()) {
+            std::puts("Managed B contention and drain PASS");
+            primaryComponentOKToEndSim();
+            return true;
+        }
+        network_->tick(cycle);
+        return false;
+    }
+    bool mappedWeight_=false,blockerAck_=false;
+    uint64_t issueCycle_=0;
 
     bool tickDmaLanding(uint64_t cycle)
     {

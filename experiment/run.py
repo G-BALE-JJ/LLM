@@ -23,7 +23,7 @@ def record_provenance(path,libraries,backend):
     files.extend([ROOT/'experiment/resident_evidence.py',ROOT/'experiment/dataflow_plan.py',ROOT/'experiment/reference_gemm.py',ROOT/'experiment/reference_gemm.cpp',ROOT/'experiment/architecture.py',ROOT/'experiment/weight_layout.py',ROOT/'experiment/attention_pipeline.py',ROOT/'experiment/run.py',ROOT/'experiment/build.py',ROOT/'experiment/elements.cpp',
                   ROOT/'test/attention_cluster_8qk_8pv/sfu_fp16_v5_reference.py'])
     files.extend(ROOT/'experiment'/name for name in (
-        'network_build.py', 'prefill_optimized.py', 'prefill_experiment.py', 'scheduling.py', 'replay_pipeline.py'))
+        'network_build.py', 'persistent_policy.py', 'prefill_optimized.py', 'prefill_experiment.py', 'scheduling.py', 'replay_pipeline.py'))
     if json.loads((path/'manifest.json').read_text())['config'].get('ltcm_rtl_timing'):
         files.append(ROOT/'experiment/ltcm_geometry.py')
         files.append(ROOT/'experiment/rtl/ltcm_manager/ltcm_manager.sv')
@@ -181,6 +181,9 @@ def run_prepared(program,path,backend='real',validator=validate,sim_timeout=600,
         sim_end=time.perf_counter()
     if backend=='real':
         collect_hbm(path,len(program.initial),sparse=compact_artifacts)
+        if program.config.get('persistent_q_packed'):
+            from persistent_policy import restore_q_image
+            restore_q_image(path)
     validation_start=time.perf_counter()
     if prefill_rocc:
         with (path / 'sst.log').open() as log:
@@ -207,10 +210,6 @@ def run_prepared(program,path,backend='real',validator=validate,sim_timeout=600,
         output_collection=validation_start-sim_end,validation=end-validation_start,total=end-wall_start,
         boundary='run_prepared: serialization/build checks/HBM preparation through validation; excludes oracle generation',
         accelerator_latency_unit='cycles'),indent=2)+'\n')
-    if backend == 'real' and isinstance(result, dict) and result.get('passed') is True:
-        for node in range(4):
-            (path / f'hbm_init_node{node}.bin').unlink(missing_ok=True)
-            (path / f'hbm_out_node{node}.bin').unlink(missing_ok=True)
     return result
 if __name__=='__main__':
     # The standard model now uses the selected policy at every prompt length.

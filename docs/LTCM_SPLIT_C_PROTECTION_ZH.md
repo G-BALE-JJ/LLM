@@ -33,9 +33,9 @@ S512 未触发窗口 C 拆分。原工作区准入收益复现，页拒绝 603 �
 
 ```bash
 export LD_LIBRARY_PATH="/local/packages/dramsim3${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-HYBRID_REPLAY_IMAGE=experiment/results/ltcm_exchange_window_20261129/s1024-reused/program.bin \
+HYBRID_REPLAY_IMAGE=experiment/results/replay_inputs/reference/s1024-reused/program.bin \
 GOLEM_LTCM_SAMPLE_OCCUPANCY=1 python3 experiment/ltcm_geometry.py \
-    --prompt 1024 --source experiment/results/ltcm_prefill_only_20261127/s1024-source \
+    --prompt 1024 --source experiment/results/replay_inputs/source/s1024-source \
     --compact-artifacts --rtl-timing --share-residual-entries --consumer-admission --split-c-protection \
     --out experiment/results/ltcm_split_c_protection_replay/s1024-split
 archive=experiment/results/ltcm_split_c_protection_20261210

@@ -17,7 +17,7 @@ namespace SST { namespace Golem {
 class HybridWeightCohort final : public ReuseWeightInterface {
     using Message=ControlTransportMessage;
     using Kind=ControlTransportMessageKind;
-    struct Epoch {uint32_t joined=0,finished=0;bool finishSent=false,released=false;
+    struct Epoch {uint32_t joined=0,finished=0;bool finishSent=false,released=false,sharedB=false;
         uint64_t requests=0,serverRequests=0,hits=0,hbm=0,read=0,written=0;};
     struct Slot {uint64_t source=0,age=0;uint32_t epoch=0;uint32_t seen=0;bool dma=false,reading=false,pending=false,ready=false;
         size_t offset=0;std::vector<uint8_t> bytes;std::vector<Message> waiters;};
@@ -38,6 +38,14 @@ public:
     void setScratch(uint64_t address) { scratch_ = address; }
     static bool accepts(Kind kind){return kind==Kind::GemmWeightJoin || kind==Kind::GemmWeightRequest ||
         kind==Kind::GemmWeightDelivery || kind==Kind::GemmWeightFinish || kind==Kind::GemmWeightRelease;}
+    // The leader's B destination doubles as the cohort slot. A subsequent
+    // fetch targeting that B slot certifies that its previous local use is
+    // complete. Remote readers still need an actual SRAM read and NoC send.
+    void bindLeaderB(uint32_t epoch, uint64_t address) {
+        if (core_!=leader_ || !address) throw std::logic_error("bad leader B binding");
+        epochs_[epoch].sharedB=true;
+        scratch_=address;
+    }
     void begin(uint32_t epoch) override {
         auto& e=epochs_[epoch];if(e.requests || e.finishSent)throw std::logic_error("repeated cohort epoch");
         Message m{};m.kind=Kind::GemmWeightJoin;m.jobId=epoch;m.ownerCore=core_;send(leader_,std::move(m));
@@ -60,10 +68,10 @@ public:
     uint64_t localWriteBytes(uint32_t epoch) const override {return epochs_.at(epoch).written;}
     void trace(uint32_t epoch) const override {
         const auto& e=epochs_.at(epoch);
-        std::printf("[HYBRID_WEIGHT_SHARE] core=%u epoch=%u cohort=%u leader=%u slots=%u scratch=%llu requests=%llu server_requests=%llu cache_hits=%llu hbm_bytes=%llu gm_read=%llu gm_write=%llu released=%u\n",
+        std::printf("[HYBRID_WEIGHT_SHARE] core=%u epoch=%u cohort=%u leader=%u slots=%u scratch=%llu requests=%llu server_requests=%llu cache_hits=%llu hbm_bytes=%llu gm_read=%llu gm_write=%llu released=%u shared_b=%u\n",
             core_,epoch,width_,leader_,count_,(unsigned long long)scratch_,(unsigned long long)e.requests,
             (unsigned long long)e.serverRequests,(unsigned long long)e.hits,(unsigned long long)e.hbm,
-            (unsigned long long)e.read,(unsigned long long)e.written,e.released?1:0);
+            (unsigned long long)e.read,(unsigned long long)e.written,e.released?1:0,e.sharedB?1:0);
     }
     void receive(const Message& m){
         if(!(mask_&(1u<<m.ownerCore)))throw std::logic_error("foreign cohort member");
@@ -122,7 +130,15 @@ private:
             for(uint32_t i=0;i<count_;++i)if(slots_[i].source==it->inputAddr && slots_[i].epoch==it->jobId){
                 selected=i;++epochs_[it->jobId].hits;break;}
             if(selected==count_){
+                const bool alias=epochs_[it->jobId].sharedB;
+                // A remote cannot choose a leader slot before the leader
+                // issues its own request. The queue is bounded by width*4.
+                if(alias && it->ownerCore!=leader_){++it;continue;}
+                if(alias && (it->outputAddr<scratch_ || (it->outputAddr-scratch_)%8192 ||
+                             it->outputAddr-scratch_>=count_*8192))
+                    throw std::logic_error("leader B outside workspace");
                 for(uint32_t i=0;i<count_;++i){const auto& s=slots_[i];
+                    if(alias && it->outputAddr!=scratch_+i*8192)continue;
                     if(s.dma || s.reading || s.pending || !s.waiters.empty() || (s.ready && s.seen!=mask_))continue;
                     if(selected==count_ || s.age<slots_[selected].age)selected=i;
                 }
@@ -130,10 +146,24 @@ private:
                 auto& s=slots_[selected];s=Slot{};s.source=it->inputAddr;s.epoch=it->jobId;s.dma=true;
                 epochs_[s.epoch].hbm+=8192;
                 fetch_(s.epoch,s.source,scratch_+selected*8192,
-                    [this,selected](bool ok){if(!ok)throw std::runtime_error("shared HBM read failed");
-                        slots_[selected].dma=false;slots_[selected].ready=true;});
+                    [this,selected,alias,token=it->tag](bool ok){
+                        if(!ok)throw std::runtime_error("shared HBM read failed");
+                        auto& slot=slots_[selected];
+                        slot.dma=false;slot.ready=true;
+                        if(alias){
+                            auto l=landings_.find(token);
+                            if(l==landings_.end() || l->second.epoch!=slot.epoch ||
+                               l->second.destination!=scratch_+selected*8192 || l->second.pending)
+                                throw std::logic_error("invalid leader write ACK");
+                            auto done=std::move(l->second.done);
+                            landings_.erase(l);
+                            done(true);
+                        }
+                    });
             }
-            auto& s=slots_[selected];if(s.seen&(1u<<it->ownerCore))throw std::logic_error("duplicate shared tile request");s.seen|=1u<<it->ownerCore;s.age=++age_;s.waiters.push_back(*it);it=requests_.erase(it);
+            auto& s=slots_[selected];if(s.seen&(1u<<it->ownerCore))throw std::logic_error("duplicate shared tile request");s.seen|=1u<<it->ownerCore;s.age=++age_;
+            if(it->ownerCore!=leader_ || !epochs_[s.epoch].sharedB)s.waiters.push_back(*it);
+            it=requests_.erase(it);
         }
     }
     void pumpSlot(uint32_t index){

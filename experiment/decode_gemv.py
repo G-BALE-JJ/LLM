@@ -4,7 +4,6 @@ import argparse
 import csv
 import json
 from pathlib import Path
-import numpy as np
 from program import Program
 from run import ROOT, run_prepared
 from audit_architecture import audit

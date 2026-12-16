@@ -3074,16 +3074,6 @@ private:
         }
     }
 
-    uint64_t issueDmaRead(uint64_t src_pa, size_t length, uint64_t gm_dst_addr) {
-        if (auto* gm = dynamic_cast<GlobalMemoryImplement*>(globalMem_)) {
-            return gm->dma_read_from_host_to_globalmem_async(src_pa, length, gm_dst_addr);
-        }
-        if (auto* gm = dynamic_cast<GlobalMemoryLocal*>(globalMem_)) {
-            return gm->dma_read_from_host_to_globalmem_async(src_pa, length, gm_dst_addr);
-        }
-        return 0;
-    }
-
     uint64_t issueDmaWrite(uint64_t dst_pa, size_t length, const std::vector<uint8_t>& data) {
         if (auto* gm = dynamic_cast<GlobalMemoryImplement*>(globalMem_)) {
             return gm->dma_write_to_host_async(dst_pa, length, data);
@@ -3409,10 +3399,6 @@ private:
 
     bool hasSplitKTransactions(const std::vector<uint64_t>& txnIds, uint32_t kCount) const {
         return kCount > 1 && txnIds.size() == static_cast<size_t>(kCount);
-    }
-
-    uint32_t twoDPerTransactionTileCount(const std::vector<uint64_t>& txnIds, uint32_t kCount) const {
-        return hasSplitKTransactions(txnIds, kCount) ? twoDWindowTransactionTileCount(1) : twoDWindowTransactionTileCount(kCount);
     }
 
     bool are2DTransactionsReady(const std::vector<uint64_t>& txnIds, uint32_t tileCount, bool retireReady = true) {

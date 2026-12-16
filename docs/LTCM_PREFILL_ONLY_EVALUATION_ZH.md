@@ -41,7 +41,7 @@ python3 experiment/run.py --ltcm-suite --out experiment/results/ltcm-suite
 
 ```bash
 python3 experiment/run.py --ltcm-preset unified --prompt 1024 \
-  --source experiment/results/ltcm_prefill_only_20261127/s1024-source \
+  --source experiment/results/replay_inputs/source/s1024-source \
   --out experiment/results/s1024-unified
 ```
 
@@ -118,7 +118,7 @@ RMSNorm 首块生产前，LTCMManager 在同一事务内提交整组输出句柄
 
 ```bash
 runs="$PWD/experiment/results/ltcm_consumer_admission_eval_20261127"
-source_dir="$PWD/experiment/results/ltcm_prefill_only_20261127/s1024-source"
+source_dir="$PWD/experiment/results/replay_inputs/source/s1024-source"
 export HYBRID_BUILD_DIRECTORY="$runs/build"
 
 python3 experiment/run.py --prompt 1024 --decode 0 --source "$source_dir" \
@@ -181,7 +181,7 @@ S1024 的第一层 Down 从 4,728,447 推迟到 7,931,980 cycles 退休。其 HB
 
 ```bash
 runs="$PWD/experiment/results/ltcm_unified_overlap_20261127"
-source_dir="$PWD/experiment/results/ltcm_prefill_only_20261127/s1024-source"
+source_dir="$PWD/experiment/results/replay_inputs/source/s1024-source"
 export HYBRID_BUILD_DIRECTORY="$runs/build"
 
 python3 experiment/run.py --prompt 1024 --decode 0 --source "$source_dir" \

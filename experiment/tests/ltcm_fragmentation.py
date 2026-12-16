@@ -6,13 +6,23 @@ dma_landing = int(os.environ.get('LTCM_TEST_DMA_LANDING', '0'))
 d = sst.Component('fragmentation', 'ltcmtest.Fragmentation')
 d.addParam('dma_credit', int(os.environ.get('LTCM_TEST_DMA_CREDIT', '0')))
 d.addParam('dma_landing', dma_landing)
+mapped_weight = int(os.environ.get('LTCM_TEST_MAPPED_WEIGHT', '0'))
+d.addParam('mapped_weight', mapped_weight)
 geometry_segments = int(os.environ.get('LTCM_TEST_GEOMETRY_SEGMENTS', '0'))
 d.addParam('geometry_segments', geometry_segments)
 allocator = d.setSubComponent('allocator','golem.LTCMManager')
+if mapped_weight:
+    assert dma_landing
+    allocator.addParams({'rtl_timing': 1, 'rtl_direct': 1, 'max_segments': 4,
+                         'page_bytes': 4096, 'directory_entries': 72})
 rtl_events = os.environ.get('LTCM_TEST_RTL_EVENTS')
 if rtl_events:
     d.addParams({'rtl_events': rtl_events, 'rtl_free_trace': os.environ['LTCM_TEST_RTL_FREE_TRACE']})
     allocator.addParams({'rtl_timing': 1,
+                         'rtl_direct': int(os.environ.get('LTCM_TEST_RTL_DIRECT', '0')),
+                         'rtl_stream': int(os.environ.get('LTCM_TEST_RTL_STREAM', '0')),
+                         'rtl_split': int(os.environ.get('LTCM_TEST_RTL_SPLIT', '0')),
+                         'rtl_pipeline': int(os.environ.get('LTCM_TEST_RTL_PIPELINE', '0')),
                          'max_segments': int(os.environ['LTCM_TEST_GEOMETRY_SEGMENTS'])})
 if geometry_segments:
     allocator.addParams({

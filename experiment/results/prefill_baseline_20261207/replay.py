@@ -20,8 +20,8 @@ def replay(name, workspace):
         source = RESULTS / 'prefill_memory_policy_20261206/runs/s65-reuse-reclaim_source'
         image = RESULTS / 'prefill_memory_policy_20261206/runs/s65-default/program.bin'
     else:
-        source = RESULTS / f'ltcm_prefill_only_20261127/{name}-source'
-        image = RESULTS / f'ltcm_exchange_window_20261129/{name}-reused/program.bin'
+        source = RESULTS / f'replay_inputs/source/{name}-source'
+        image = RESULTS / f'replay_inputs/reference/{name}-reused/program.bin'
     env = dict(os.environ, HYBRID_BUILD_DIRECTORY=str(workspace / 'build'),
                GOLEM_LTCM_SAMPLE_OCCUPANCY='1', HYBRID_REPLAY_IMAGE=str(image))
     paths = ['/local/packages/dramsim3', env.get('LD_LIBRARY_PATH')]

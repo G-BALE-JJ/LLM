@@ -10,17 +10,29 @@ LTCMPageManager::LTCMPageManager(ComponentId_t id, Params& params)
       maxSegments_(params.find<unsigned>("max_segments", 8)),
       fastSingleFrame_(params.find<int>("fast_single_frame", 1) != 0),
       rtlTiming_(params.find<bool>("rtl_timing", false)),
+      direct_(params.find<bool>("rtl_direct", false)),
+      stream_(direct_ || params.find<bool>("rtl_stream", false)),
+      split_(stream_ || params.find<bool>("rtl_split", false)),
+      interval_(split_ ? 6 : (params.find<bool>("rtl_pipeline", false) ? 8 : 1)),
       ports_(params.find<unsigned>("ports", 64))
 {
+    if (interval_ > 1 && !rtlTiming_)
+        throw std::invalid_argument("rtl_pipeline requires rtl_timing");
     const auto entries = params.find<size_t>("directory_entries", slots);
     const auto encoding = params.find<std::string>("length_encoding", "bytes");
     if (!maxSegments_ || maxSegments_ > 8 || !ports_ || !entries || entries > maxSlots ||
         (pageBytes_ != 1024 && pageBytes_ != 2048 && pageBytes_ != 4096) ||
         (encoding != "bytes" && encoding != "tail"))
         throw std::invalid_argument("Invalid LTCM manager parameters");
-    if (rtlTiming_ && (entries != slots || pageBytes_ != pageBytes || encoding != "bytes" ||
-                      (maxSegments_ != 4 && maxSegments_ != 8) || !fastSingleFrame_ || ports_ != 64))
-        throw std::invalid_argument("RTL timing requires 4 KiB, 64 entries, 4 or 8 segments, and exact bounds");
+    const bool calibratedGeometry = pageBytes_ == pageBytes
+        ? ((entries == slots || entries == 96) && (maxSegments_ == 2 || maxSegments_ == 4 || maxSegments_ == 8)) ||
+              (entries == 72 && maxSegments_ == 4)
+        : pageBytes_ == 2048 && entries == 96 && maxSegments_ == 4;
+    if (rtlTiming_ && (!calibratedGeometry || encoding != "bytes" || !fastSingleFrame_ || ports_ != 64))
+        throw std::invalid_argument("RTL timing requires 4 KiB with 64/96 entries and 2/4/8 segments, "
+                                    "4 KiB with 72 entries and 4 segments, or 2 KiB with 96 entries and 4 segments, "
+                                    "with exact bounds, "
+                                    "fast single-frame allocation, and 64 pins");
     frames_ = capacity / pageBytes_;
     for (size_t frame = 0; frame < frames_; ++frame) usableFrames_.set(frame);
     for (size_t value = entries - 1; value; value >>= 1) ++slotBits_;
@@ -80,7 +92,7 @@ LTCMManager::ReserveResult LTCMPageManager::reserveDetailed(
     }
     const auto protectedEntries = claimProgress ? 0 : progressEntries_;
     if (claimProgress && borrowedFrames_) {
-        if (rtlTiming_) allocationAvailable_ = cycle_ + 1;
+        if (rtlTiming_) allocationAvailable_ = cycle_ + (split_ ? 3 : interval_);
         ++capacityMisses_;
         return ReserveResult::Pages;
     }
@@ -95,7 +107,7 @@ LTCMManager::ReserveResult LTCMPageManager::reserveDetailed(
     // Headroom prevents opportunistic objects from consuming the directory
     // entries required for already admitted work and DMA progress.
     if (usedSlots + newEntries + progress.size() + protectedEntries + directoryHeadroom > slots) {
-        if (rtlTiming_) allocationAvailable_ = cycle_ + 1;
+        if (rtlTiming_) allocationAvailable_ = cycle_ + (split_ ? 3 : interval_);
         if (usedSlots + newEntries > slots) directoryLimit_ = DirectoryLimit::Physical;
         else if (usedSlots + newEntries + progress.size() + protectedEntries > slots) directoryLimit_ = DirectoryLimit::Workspace;
         else directoryLimit_ = DirectoryLimit::Headroom;
@@ -108,17 +120,17 @@ LTCMManager::ReserveResult LTCMPageManager::reserveDetailed(
     std::array<Object, maxSlots> grants{};
     std::array<unsigned, maxSlots> directories{};
     unsigned next = 0;
-    // Each scan visits the bitmap words and examines one free run per cycle.
-    uint64_t cost = 0;
+    // Split header consumes three edges including the request handshake.
+    uint64_t cost = split_ ? 2 : 0;
     auto reject = [&](ReserveResult result) {
-        allocatorBusyCycles_ += std::max<uint64_t>(1, cost);
-        allocationAvailable_ = cycle_ + (rtlTiming_ ? cost + 1 : std::max<uint64_t>(1, cost));
+        allocatorBusyCycles_ += std::max<uint64_t>(1, latency(cost));
+        allocationAvailable_ = cycle_ + (rtlTiming_ ? latency(cost) + 1 : std::max<uint64_t>(1, cost));
         return result;
     };
 
     std::bitset<maxSlots> mergedTails;
     for (size_t index = 0; index < requestCount; ++index) {
-        if (rtlTiming_) ++cost; // Descriptor handshake and capacity check.
+        if (rtlTiming_) cost += split_ ? 6 : 1; // Descriptor handshake and capacity check.
         const bool trialOnly = index >= requests.size();
         if (index == requests.size()) candidate = trial;
         const auto& request = trialOnly ? progress[index - requests.size()] : requests[index];
@@ -151,7 +163,7 @@ LTCMManager::ReserveResult LTCMPageManager::reserveDetailed(
         const bool fast = fastSingleFrame_ && pending == 1;
         // Fast path uses a nonfull-word summary and a priority encoder within
         // the selected word. Both encoder stages and table writes are timed.
-        if (rtlTiming_ || fast) ++cost;
+        if (rtlTiming_ || fast) cost += split_ ? (extended ? 7 : 3) : 1;
         else { cost += frames_ / 64; scans_ += frames_ / 64; }
         if (extended) {
             const auto tail = extended->runs[extended->count - 1];
@@ -170,14 +182,14 @@ LTCMManager::ReserveResult LTCMPageManager::reserveDetailed(
         for (unsigned frame = 0; frame < frames_ && !contiguous.count;) {
             if (fast && !allocationMask.test(frame)) {
                 contiguous = {frame, 1};
-                ++cost;
+                cost += split_ ? 3 : 1;
                 break;
             }
             if (allocationMask.test(frame)) { ++frame; continue; }
             const auto first = frame;
             do { ++frame; } while (frame < frames_ && !allocationMask.test(frame));
             const Run run{first, frame - first};
-            ++cost;
+            cost += split_ ? 8 : 1;
             if (run.count >= pending) { contiguous = run; break; }
             auto place = std::find_if(largest.begin(), largest.end(),
                 [&](const Run& current) { return run.count > current.count; });
@@ -192,7 +204,7 @@ LTCMManager::ReserveResult LTCMPageManager::reserveDetailed(
         if (contiguous.count) largest[0] = contiguous;
         else {
             ++contiguousMisses_;
-            if (rtlTiming_) ++cost; // Empty run ends the scan.
+            if (rtlTiming_) cost += split_ ? 8 : 1; // Empty run ends the scan.
         }
         const auto limit = extended ? (mergedTails.test(index) ? 1 : maxSegments_ - extended->count)
                                      : std::min(request.segments, maxSegments_);
@@ -202,18 +214,32 @@ LTCMManager::ReserveResult LTCMPageManager::reserveDetailed(
             for (unsigned frame = largest[i].first; frame < largest[i].first + count; ++frame)
                 (request.borrow ? loans : trial).set(frame);
             pending -= count;
-            if (rtlTiming_) ++cost; // Apply one selected run to the trial bitmap.
+            if (rtlTiming_) cost += split_ ? 4 : 1; // Apply one selected run to the trial bitmap.
         }
         if (pending) {
             ++segmentMisses_;
-            if (rtlTiming_) ++cost; // PICK detects the exhausted segment budget.
+            if (rtlTiming_) cost += split_ ? 4 : 1; // PICK detects the exhausted segment budget.
             return reject(ReserveResult::Segments);
         }
-        if (rtlTiming_) ++cost; // Stage the descriptor result.
+        if (rtlTiming_) cost += split_ ? 3 : 1; // Stage the descriptor result.
         else if (!trialOnly) cost += grant.count + requestedFrames;
     }
 
-    if (rtlTiming_) cost += requests.size() + 1; // Directory commits and publication.
+    // The hardware has already selected the first free frame and slot when
+    // validation completes. Account for the header and descriptor only.
+    const auto& first = requests.front();
+    const bool single = requestCount == 1 && mode == Progress::Check &&
+                        !first.extendHandle && !first.borrow && first.bytes <= pageBytes_;
+    if (direct_ && single) cost = 2 + 6;
+    else if (rtlTiming_) cost += split_ ? 3 * requests.size() + 2 : requests.size() + 1;
+    cost = latency(cost);
+    if (single) {
+        ++singleGrants_;
+        if (first.use == Use::DMA) {
+            ++singleDma_;
+            singleDmaCycles_ += cost;
+        }
+    }
     grantCycle = cycle_ + cost;
     allocationAvailable_ = grantCycle + rtlTiming_;
     allocatorBusyCycles_ += cost;
@@ -338,11 +364,21 @@ size_t LTCMPageManager::pin(uint64_t handle, size_t bytes, std::array<Span, 8>& 
     if (!valid(handle, bytes)) throw std::logic_error("Invalid LTCM access");
     auto& object = checked(handle);
     const size_t offsetEnd = (handle & offsetMask) + bytes;
-    if (!ready(handle) || (offsetEnd > object.extensionOffset && object.extensionVisible > cycle_) ||
-        inFlight_ >= ports_ || (rtlTiming_ && lookupAvailable_ >= cycle_ && lookupAvailable_ != 0)) {
+    // Exclusive first blocker per failed pin attempt. Check visibility and
+    // credits first, then distinguish port contention from phase and walk.
+    auto blocked = [&](uint64_t& reason) -> size_t {
+        ++reason;
         ++translationBackpressure_;
         return 0;
-    }
+    };
+    if (object.visible > cycle_) return blocked(waitPublish_);
+    if (offsetEnd > object.extensionOffset && object.extensionVisible > cycle_) return blocked(waitExtend_);
+    if (inFlight_ >= ports_) return blocked(waitCredit_);
+    if (rtlTiming_ && lastIssue_ == cycle_) return blocked(waitPort_);
+    if (!issueEdge()) return blocked(waitPhase_);
+    if (rtlTiming_ && !stream_ && lookupAvailable_ >= cycle_ && lookupAvailable_ != 0)
+        return blocked(waitWalker_);
+    lastIssue_ = cycle_;
     size_t offset = handle & offsetMask;
     const uint64_t key = handle & ~offsetMask;
     size_t count = 0;
@@ -352,7 +388,7 @@ size_t LTCMPageManager::pin(uint64_t handle, size_t bytes, std::array<Span, 8>& 
             return entry.handle == key && offset >= entry.logical &&
                    offset - entry.logical < entry.span.bytes;
         });
-        if (it != cache_.end()) {
+        if (!split_ && it != cache_.end()) {
             ++cacheHits_;
             if (rtlTiming_) ++lookups;
         }
@@ -378,7 +414,18 @@ size_t LTCMPageManager::pin(uint64_t handle, size_t bytes, std::array<Span, 8>& 
         bytes -= length;
         offset += length;
     }
-    lookupAvailable_ = std::max(cycle_, lookupAvailable_) + std::max<uint64_t>(1, lookups);
+    if (stream_) {
+        // Directory read, prefix, clip, span calculation and commit.
+        // Lookup completion is independent of the next input handshake.
+        lookupAvailable_ = cycle_ + 5;
+    } else if (split_) {
+        // First-span forwarding finishes with the bounds check. Otherwise
+        // each probe of the captured segment vector uses one access interval.
+        const auto probes = offsetEnd <= object.runs[0].count * pageBytes_ ? 0 : lookups;
+        lookupAvailable_ = cycle_ + (1 + probes) * interval_ - 1;
+    } else {
+        lookupAvailable_ = std::max(cycle_, lookupAvailable_) + latency(std::max<uint64_t>(1, lookups));
+    }
     // Do not expose a cache fill before the lookup queue reaches it.
     readyCycle = lookupAvailable_;
     ++translated_;
@@ -387,18 +434,38 @@ size_t LTCMPageManager::pin(uint64_t handle, size_t bytes, std::array<Span, 8>& 
     return count;
 }
 
+uint64_t LTCMPageManager::enqueue(uint64_t& port)
+{
+    // The legacy synchronous model has no staged completion ports.
+    if (interval_ == 1) return cycle_ + 1;
+    if (stream_) {
+        port = std::max(port, cycle_) + 1;
+        return port + 5; // Each completion port accepts one per cycle.
+    }
+    const auto phase = (cycle_ + interval_ - 1) % interval_;
+    port = std::max(port, cycle_ + (interval_ - phase) % interval_) + interval_;
+    return port; // First edge after the update becomes visible.
+}
+
 void LTCMPageManager::unpin(uint64_t handle)
 {
     auto& object = checked(handle);
     if (!object.pins) throw std::logic_error("Unbalanced LTCM pin");
+    const auto available = enqueue(unpinPort_);
+    object.retireAfter = std::max(object.retireAfter, available);
     --object.pins;
-    --inFlight_;
+    if (interval_ == 1) --inFlight_;
+    else releaseAt_[releaseWrite_++ % ports_] = available;
+    if (object.closing && !object.pins)
+        nextSelection_ = std::min(nextSelection_, object.retireAfter);
 }
 
 void LTCMPageManager::close(uint64_t handle)
 {
     auto& object = checked(handle);
     if (object.closing || (handle & offsetMask)) throw std::logic_error("Duplicate LTCM close");
+    object.retireAfter = std::max(object.retireAfter, enqueue(closePort_));
+    if (!object.pins) nextSelection_ = std::min(nextSelection_, object.retireAfter);
     object.closing = true;
     if (object.use == Use::DMA) --liveDmaEntries_;
     ++closes_;
@@ -413,10 +480,32 @@ void LTCMPageManager::tick(uint64_t cycle)
         roleArea_[i] += (cycle - cycle_) * roleFrames_[i] * pageBytes_;
     cycle_ = cycle;
     reclaimedThisCycle_ = false;
+    if (interval_ > 1) {
+        while (releaseRead_ != releaseWrite_ && releaseAt_[releaseRead_ % ports_] <= cycle_) {
+            ++releaseRead_;
+            --inFlight_;
+        }
+        if (!retiring_ && (split_ || issueEdge()) && cycle_ >= allocationAvailable_ &&
+            cycle_ >= nextSelection_) {
+            nextSelection_ = UINT64_MAX;
+            for (size_t i = 0; i < objects_.size(); ++i) {
+                auto& o = objects_[i];
+                if (!o.closing || o.pins) continue;
+                if (o.retireAfter <= cycle_) {
+                    retiringSlot_ = i;
+                    retiring_ = true;
+                    retireCycle_ = cycle_ + 7;
+                    break;
+                }
+                nextSelection_ = std::min(nextSelection_, o.retireAfter);
+            }
+        }
+        if (!retiring_ || cycle_ < retireCycle_) return;
+    }
     if (rtlTiming_ && cycle_ < allocationAvailable_) return;
-    size_t budget = 1;
-    for (auto& object : objects_) {
-        if (!object.closing || object.pins || !budget) continue;
+    for (size_t i = interval_ > 1 ? retiringSlot_ : 0; i < objects_.size(); ++i) {
+        auto& object = objects_[i];
+        if (!object.closing || object.pins || object.retireAfter > cycle_) continue;
         auto& run = object.runs[object.count - 1];
         const auto frame = run.first + --run.count;
         busy_.reset(frame);
@@ -435,9 +524,14 @@ void LTCMPageManager::tick(uint64_t cycle)
                                            : (object.length - 1) % pageBytes_ + 1;
         object.length = tailLength_ ? 0 : object.length - payload;
         liveBytes_ -= payload;
-        --budget;
+        if (interval_ > 1) {
+            retiring_ = split_ && run.count != 0;
+            if (retiring_) retireCycle_ = cycle_ + 2;
+            else nextSelection_ = cycle_ + 1;
+        }
         if (!run.count) --object.count;
         if (!object.count) object.closing = false;
+        break;
     }
 }
 
@@ -451,7 +545,10 @@ void LTCMPageManager::report(std::ostream& out, unsigned worker) const
         << ',' << allocatorBusyCycles_ << ',' << allocationBackpressure_;
     for (auto area : roleArea_) out << ',' << area;
     out << ',' << grantCycles_ << ',' << maxGrantCycles_ << ',' << multiRunObjects_
-        << ',' << peakDirectoryEntries_ << ',' << borrowedArea_;
+        << ',' << peakDirectoryEntries_ << ',' << borrowedArea_
+        << ',' << waitPublish_ << ',' << waitExtend_ << ',' << waitCredit_
+        << ',' << waitPort_ << ',' << waitPhase_ << ',' << waitWalker_
+        << ',' << singleGrants_ << ',' << singleDma_ << ',' << singleDmaCycles_;
     out << '\n';
 }
 

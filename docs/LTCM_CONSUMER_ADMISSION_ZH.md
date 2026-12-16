@@ -52,9 +52,9 @@ RTL 用 `available_pages` 和 `available_entries` 分别返回可分配量，`pr
 
 ```bash
 export LD_LIBRARY_PATH="/local/packages/dramsim3${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-HYBRID_REPLAY_IMAGE=experiment/results/ltcm_exchange_window_20261129/s1024-reused/program.bin \
+HYBRID_REPLAY_IMAGE=experiment/results/replay_inputs/reference/s1024-reused/program.bin \
 GOLEM_LTCM_SAMPLE_OCCUPANCY=1 python3 experiment/ltcm_geometry.py \
-    --prompt 1024 --source experiment/results/ltcm_prefill_only_20261127/s1024-source \
+    --prompt 1024 --source experiment/results/replay_inputs/source/s1024-source \
     --compact-artifacts --rtl-timing --share-residual-entries --consumer-admission \
     --out experiment/results/ltcm_consumer_admission_replay/s1024-consumer
 archive=experiment/results/ltcm_consumer_admission_20261210

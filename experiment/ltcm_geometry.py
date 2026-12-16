@@ -6,6 +6,8 @@ from prefill_optimized import main
 
 
 def add_arguments(parser):
+    from persistent_policy import add_options
+    add_options(parser)
     parser.add_argument('--page-bytes', type=int, choices=(1024, 2048, 4096), default=4096)
     parser.add_argument('--directory-entries', type=int, choices=range(32, 129), default=64,
                         metavar='32..128')
@@ -24,10 +26,16 @@ def add_arguments(parser):
                         help='Credit a planned GEMM A handoff and commit Down C with its input window')
     parser.add_argument('--consumer-admission', action='store_true',
                         help='Protect the downstream workspace and reuse capacity across task lifetimes')
+    parser.add_argument('--unified-sram-admission', action='store_true',
+                        help='Use a shared SRAM budget for workspaces, resident data and DMA landing')
+    parser.add_argument('--qk-workspace-progress', action='store_true',
+                        help='Guard the workspace of a nearby ready QK in optional admissions')
+    parser.add_argument('--defer-down-protection', action='store_true',
+                        help='Allow a bounded wait for upstream Down producers before the first A/C grant')
+    parser.add_argument('--reuse-active-demand-landing', action='store_true',
+                        help='Credit an independently draining demand landing in admission')
     parser.add_argument('--split-c-protection', action='store_true',
                         help='Back part of the protected Down C with reserved TE-private SRAM')
-    parser.add_argument('--direct-packed-weights', action='store_true',
-                        help='DMA packed weights directly into the already allocated B or cohort slot')
     parser.add_argument('--attention-tile-lookahead', action='store_true',
                         help='Prefetch reusable K/V tiles for the next timed Attention consumer')
     lookahead = parser.add_mutually_exclusive_group()
@@ -37,6 +45,8 @@ def add_arguments(parser):
                            help='Enable timed first-weight prefetch with the existing independent scheduling')
     lookahead.add_argument('--prefill-tile-scheduling', action='store_true',
                            help='Coordinate activation windows and DMA prefetch using tile readiness')
+    parser.add_argument('--manager-pipeline', choices=('fixed', 'split', 'stream', 'direct'),
+                        help='Enable RTL timing with fixed eight-cycle steps or independent, pipelined or single-page direct commit')
     parser.add_argument('--rtl-timing', action='store_true',
                         help='Use the measured single-worker RTL timing and arbitration')
 
@@ -44,13 +54,24 @@ def add_arguments(parser):
 def select_config(parser, args, pure_prefill):
     if not pure_prefill:
         parser.error('LTCM geometry replay requires pure Prefill')
-    if args.rtl_timing and (args.page_bytes != 4096 or args.directory_entries != 64 or
-                            args.segments not in (4, 8) or args.length_encoding != 'bytes'):
-        parser.error('--rtl-timing requires 4 KiB pages, 64 entries, 4 or 8 segments, and exact bounds')
+    rtl_timing = args.rtl_timing or args.manager_pipeline is not None
+    if rtl_timing:
+        calibrated = (
+            args.page_bytes == 4096 and args.directory_entries in (64, 96) and args.segments in (2, 4, 8)
+            or (args.page_bytes, args.directory_entries, args.segments) in ((4096, 72, 4), (2048, 96, 4))
+        )
+        if not calibrated or args.length_encoding != 'bytes':
+            parser.error('--rtl-timing requires 4 KiB with 64/96 entries and 2/4/8 segments, '
+                         '4 KiB with 72 entries and 4 segments, or 2 KiB with 96 entries and 4 segments, '
+                         'with exact bounds')
     from architecture import PREFILL_SELECTED_CONFIG
     config = dict(PREFILL_SELECTED_CONFIG, ltcm_page_bytes=args.page_bytes,
                 ltcm_directory_entries=args.directory_entries, ltcm_segments=args.segments,
-                ltcm_length_encoding=args.length_encoding, ltcm_rtl_timing=args.rtl_timing,
+                ltcm_length_encoding=args.length_encoding, ltcm_rtl_timing=rtl_timing,
+                ltcm_rtl_pipeline=args.manager_pipeline == 'fixed',
+                ltcm_rtl_split=args.manager_pipeline == 'split',
+                ltcm_rtl_stream=args.manager_pipeline == 'stream',
+                ltcm_rtl_direct=args.manager_pipeline == 'direct',
                 prefill_kv_trace=args.kv_trace, ltcm_prefill_parallel_v_read=args.parallel_v_read,
                 ltcm_prefill_packed_v_source=args.packed_v_source,
                 ltcm_prefill_coalesce_resident_io=args.coalesce_resident_io,
@@ -65,14 +86,27 @@ def select_config(parser, args, pure_prefill):
             parser.error('--consumer-admission requires deferred Down C allocation')
         config.update(ltcm_credit_retained_workspace=True, ltcm_consumer_admission=True,
                       ltcm_share_residual_entries=True)
+    if args.unified_sram_admission:
+        if args.consumer_admission or args.credit_retained_workspace:
+            parser.error('--unified-sram-admission selects its own workspace policy')
+        config['ltcm_unified_sram_admission'] = True
+    if (args.defer_down_protection or args.reuse_active_demand_landing) and not args.unified_sram_admission:
+        parser.error('Down protection and active demand landing comparisons require --unified-sram-admission')
+    config.update(ltcm_qk_workspace_progress=args.qk_workspace_progress,
+                  ltcm_defer_down_protection=args.defer_down_protection,
+                  ltcm_reuse_active_demand_landing=args.reuse_active_demand_landing)
     if args.split_c_protection:
         if not args.consumer_admission:
             parser.error('--split-c-protection requires --consumer-admission')
         config['ltcm_split_c_protection'] = True
-    if args.direct_packed_weights:
-        config['ltcm_direct_packed_weights'] = True
     if args.attention_tile_lookahead:
         config['ltcm_attention_tile_lookahead'] = True
+    from persistent_policy import OPTIONS, options
+    persistent = options(**{k: getattr(args, 'persistent_' + k) for k in OPTIONS})
+    if persistent:
+        if args.manager_pipeline != 'direct' or not args.unified_sram_admission or not args.qk_workspace_progress:
+            parser.error('Persistent modes require --manager-pipeline direct --unified-sram-admission --qk-workspace-progress')
+        config.update(persistent)
     return config
 
 

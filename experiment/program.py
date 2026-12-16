@@ -15,7 +15,7 @@ sys.path.insert(0, str(ROOT/'test/attention_cluster_8qk_8pv'))
 from sfu_fp16_v5_reference import rmsnorm, silu_lut, exp_lut
 from architecture import CONTRACT, LTCM_LAYOUT
 from scheduling import partition_n, split_n
-from sfu_fp16_v2_reference import online_tile, fp16_gemm, float_array_gemm, rope, half, mul, add
+from sfu_fp16_v2_reference import online_tile, fp16_gemm, float_array_gemm, half, mul, add
 
 @dataclass
 class Tensor:
