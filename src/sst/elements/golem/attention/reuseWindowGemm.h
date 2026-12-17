@@ -186,6 +186,12 @@ public:
         // A detached consumer owns its output snapshot. Initial-C callbacks
         // may share the parent's writer state, so those remain synchronized.
         detachOutput_=independentOutput && !initial_ && option("GOLEM_REUSE_WINDOW_OUTPUT_OVERLAP",0,0,1);
+        // Static loop scheduling for complete-K projections. A stays live,
+        // B spans the seam and the next N tile starts with empty C.
+        // The previous snapshot owns the sole output slot until ACK.
+        overlapNWindow_=detachOutput_ && bridgeWeights_ && semantics_==Semantics::Projection &&
+            !consumeKWindow_ && !acquire_ && !releaseInput_ && (retainA_ || inputAddress_) &&
+            option("GOLEM_REUSE_WINDOW_OVERLAP_N",0,0,1);
         arrays_.resize(rows);for(uint32_t i=0;i<rows;++i)arrays_[i]=i;
         const uint64_t aBytes=aWindowBytes_*(pinFirstA_?2:1);
         const uint64_t bBytes=slotCount_*8192;
@@ -381,7 +387,7 @@ private:
             pending_=false;schedule([this]{writeChunk();});}
     }
     void beginWindow(){
-        if(outputWaiting_){phase_=7;++waitOutput_;schedule([this]{beginWindow();});return;}
+        if(outputWaiting_ && !overlapNWindow_){phase_=7;++waitOutput_;schedule([this]{beginWindow();});return;}
         phase_=0;
         ++windows_;
         nCount_=consumeKWindow_?tiles_.size():std::min<size_t>(4,tiles_.size()-nBase_);
@@ -741,6 +747,7 @@ private:
     uint32_t scatterDelay_=0;uint64_t secondGroupReady_=0;
     uint32_t currentSequence() const {return (bridgeWeights_?nBase_*kCount_:0)+n_*kCount_+k_;}
     uint32_t sequenceLimit() const {return (bridgeWeights_?uint32_t(tiles_.size()):nCount_)*kCount_;}
+    bool overlapNWindow_=false;
     bool inputPrefetch_=false,scatterWave_=false,bridgeWeights_=false,retainA_=false,aWindowLoaded_=false;std::array<InputSlot,2> inputSlots_{};
     uint64_t inputHighWater_=0,inputHits_=0;
     uint32_t preparedSeq_=~uint32_t(0),phase_=0;

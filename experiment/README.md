@@ -1,8 +1,12 @@
 # Prefill / Decode Hybrid 实验区
 
-标准模型入口为 `python3 experiment/run.py --prompt LENGTH --out PATH`，配置为 16 workers、H2048、L2，默认执行纯 Prefill。纯 Prefill 基线启用动态 LTCM、按块交接、图级 A 复用、同核 Down 按需回收、按消费时机安排的 K/V 预取，以及成对采用的 Down B 消费顺序和 TE 私有 C。 [统一配置](architecture.py) · [策略审查与验收](results/prefill_baseline_20261207/REPORT_ZH.md)
+论文实验按[ICCAD 研究路线图](../docs/ICCAD_PREFILL_RESEARCH_ZH.md)第 5 节安排对照和消融。标准入口可生成单层请求，历史 `static_prefill/campaign.py` 固定检查两层。建立论文基线时需单独核验实际配置和输入。
 
-`--decode N` 指定追加的 Decode 步数，标准混合请求使用固定 LTCM 配置和已选的 `parallel_n_prefetch` GEMV。自定义模型、backend 和 manager 数量使用 `--legacy`。`python3 experiment/prefill_experiment.py` 提供历史内存策略对照。已移出的 Prefill 分支使用归档数据复算。GEMM、Attention、GQA 和原生 Prefill 的四阶段测试由各自的 `test/<阶段>/baseline.json` 定义。 [归档说明](results/prefill_baseline_20261207/REPORT_ZH.md)
+标准模型入口为 `python3 experiment/run.py --prompt LENGTH --out PATH`，配置为 16 workers、H2048、L1，默认执行纯 Prefill。纯 Prefill 基线启用动态 LTCM、按块交接、图级 A 复用、同核 Down 按需回收、按消费时机安排的 K/V 预取，以及成对采用的 Down B 消费顺序和 TE 私有 C。 [统一配置](architecture.py) · [策略审查与验收](results/prefill_baseline_20261207/REPORT_ZH.md)
+
+自 2026-12-16 起，纯 Prefill 使用一层 Transformer 的完整请求测量 TTFT，直接读取 `performance.json` 的 `ttft_cycles`。基线与候选均使用 L1。复现历史两层实验时显式指定 `--layers 2`，回放的 `--source` 必须与本次层数一致。历史 L2 数据单独报告。
+
+`--decode N` 指定追加的 Decode 步数，N 大于零时默认保持两层，标准混合请求使用固定 LTCM 配置和已选的 `parallel_n_prefetch` GEMV。自定义模型、backend 和 manager 数量使用 `--legacy`。`python3 experiment/prefill_experiment.py` 提供历史内存策略对照。已移出的 Prefill 分支使用归档数据复算。GEMM、Attention、GQA 和原生 Prefill 的四阶段测试由各自的 `test/<阶段>/baseline.json` 定义。 [归档说明](results/prefill_baseline_20261207/REPORT_ZH.md)
 
 当前架构为 **TE + SFU v5（2026-11-09）**，已替换旧 TE/SFU 实现。
 标准模型参数、NoC 带宽和 Prefill 调度配置集中在 [architecture.py](architecture.py)。每次运行记录当前源码和加载库的哈希到 `provenance.json`。历史验收和冻结库随带日期的实验目录一起归档。

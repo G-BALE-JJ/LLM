@@ -1,5 +1,11 @@
 # LLM 架构与四阶段测试
 
+**论文研究入口**　[多核 Prefill 的 SRAM 规划、LTCM 与 DMA 协同研究路线图](docs/ICCAD_PREFILL_RESEARCH_ZH.md)汇总研究目标、当前进度、阶段验收和实验对照。新纯 Prefill 研究使用单层 Transformer 计算 TTFT。
+
+**单层 Prefill 进展（2026-12-17）**　[100 次全图实验](docs/PREFILL_L1_PIPELINE_20261217_ZH.md)中，LM 权重页对齐和已有直达路径相对 split+seam 原路径使七形状 TTFT 几何平均降低 10.41%。S1024 从 4,527,610 降至 4,244,495 cycles。协作规划与独立逐核规划十组对照各胜五组，尚未采用为默认策略。完整目标软件调度成本仍待验证。
+
+[逐组结果](docs/PREFILL_L1_PIPELINE_20261217.csv) · [交互式时间线（下载后打开）](docs/PREFILL_L1_TIMELINE_20261217.html) · [复现与归档说明](docs/PREFILL_ARTIFACT_REVIEW_20261217_ZH.md)。报告中的原始轨迹、冻结库和大型归档仅在实验主机保留。
+
 公共架构源码位于 `src/sst/elements/`。Hybrid TE、SFU v5、LTCM 管理和 Prefill/Decode 实验现由主项目维护。标准 Hybrid 入口使用集中维护的 Prefill 基线。四阶段测试入口位于 `test/`。[2026-12-07 Prefill 基线与验收](experiment/results/prefill_baseline_20261207/REPORT_ZH.md)
 
 ```bash

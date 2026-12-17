@@ -50,7 +50,8 @@ def generate(shape):
     run_config()
     out.parent.mkdir(parents=True,exist_ok=True)
     source=out.with_name(shape+'-source')
-    model=dict(PREFILL_MODEL)
+    # Reconstruct the frozen 2026-12 L2 graphs when archived inputs are absent.
+    model=dict(PREFILL_MODEL, layers=2)
     if shape.endswith('-h1024'):
         model.update(heads=16,kv_heads=4,intermediate=4096)
     prompt=int(shape.split('-')[0][1:])

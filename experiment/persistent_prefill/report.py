@@ -16,10 +16,12 @@ def rows(path):
         yield from csv.DictReader(f)
 
 
-def interval_bounds(milestones, ttft):
+def interval_bounds(milestones, ttft, layers=2):
     marks = [('Embedding', 'prefill.embedding'), ('L0 Attn', 'prefill.l0.residual1'),
              ('L0 FFN', 'prefill.l0.residual2'), ('L1 Attn', 'prefill.l1.residual1'),
              ('L1 FFN', 'prefill.l1.residual2'), ('Final', 'ttft')]
+    if layers == 1:
+        marks = marks[:3] + marks[-1:]
     start = 1
     bounds = []
     for name, tensor in marks:

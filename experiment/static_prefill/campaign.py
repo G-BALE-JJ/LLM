@@ -65,12 +65,15 @@ def setup(work):
     os.environ['HYBRID_PRIVATE_BACKING'] = '1'
 
 
-def private_nodes(path, size, node_bytes):
+def private_nodes(path, size, node_bytes, *, init_control=None):
     """Keep separate init and output files, with zero extents sparse from birth."""
     if size > 4 * node_bytes or node_bytes % 4096:
         raise ValueError('Invalid node capacity')
-    control = path.with_name(path.name.rsplit('-', 1)[0] + '-direct')
+    control = init_control or path.with_name(path.name.rsplit('-', 1)[0] + '-direct')
     shared = control != path and accepted(control)
+    if init_control is not None and (not shared or any(
+            (control / f'hbm_init_node{node}.bin').stat().st_size != node_bytes for node in range(4))):
+        raise ValueError('Invalid reference for immutable node initialization')
     with ExitStack() as stack:
         source = stack.enter_context((path / 'program.bin').open('rb'))
         source.seek(32)
@@ -111,11 +114,11 @@ def plan_files(path):
                   f.name in ('schedule.bin', 'residency.bin'))
 
 
-def check_config(cfg):
+def check_config(cfg, *, layers=2):
     expected = dict(ltcm_page_bytes=4096, ltcm_segments=4, ltcm_directory_entries=72,
                     ltcm_unified_sram_admission=True, ltcm_qk_workspace_progress=True,
                     ltcm_share_residual_entries=True, ltcm_rtl_timing=True, ltcm_rtl_direct=True,
-                    ltcm_rtl_stream=False, decode=0, managers=4, workers=16, dim=64, layers=2)
+                    ltcm_rtl_stream=False, decode=0, managers=4, workers=16, dim=64, layers=layers)
     for k, v in expected.items():
         if cfg.get(k) != v:
             raise ValueError((k, cfg.get(k), v))

@@ -12,11 +12,22 @@
 - 如果确需改变硬件架构，包括新增控制逻辑、存储、端口、队列、旁路或指令支持，必须在实施前向用户说明必要性、现有架构下的替代方案、资源代价和验证计划，并取得用户明确同意。一般性的优化授权不包含硬件架构变更。
 - 获批后先实现可综合 RTL，完成功能、并发和反压验证，综合并在目标频率下做静态时序分析，测量延迟、II 和资源开销。验证通过后才能按 RTL 实测行为和时序接入 SST，再做 RTL/SST 逐周期一致性和同构建全图验证。已有模块的校准结果不能替代新增机制的验证。
 
+# Prefill 实验与 TTFT 基准（2026-12-16 起）
+
+- 后续纯 Prefill 实验统一使用一层 Transformer（L1），覆盖基线、候选和对照。完整执行从请求开始到首 token 就绪的全图，包括最终 RMSNorm、LM head 和 token 写回。此规则取代此前纯 Prefill 的 L2 默认值。
+- TTFT 直接取单层请求的 `performance.json` 中的 `ttft_cycles`（首 token 就绪周期减请求起始周期）。不得将旧两层结果除以二或将单层结果倍乘作为实测值。
+- 复用输入前核对 `manifest.json` 的 `config.layers`。新对照使用同构建、同形状的 L1 输入。历史 L2 结果与冻结脚本仅供复现，单独标注层数，不能跨层数计算优化收益。带 Decode 的混合请求维持原设置。
+
+# ICCAD 论文研究主线
+
+- 推进多核 Prefill、LTCM、编译规划与 DMA 研究时，先读[项目路线图](docs/ICCAD_PREFILL_RESEARCH_ZH.md)的当前进度和阶段验收条件。以单层完整 TTFT 为主指标，优先验证协作组规划相对独立逐核规划的增量。
+- 研究假设、候选算法和建议扫描范围均待验证。阶段结束后在路线图更新结论、证据路径与下一步，负结果也要记录。沿用本文件的架构审批、控制开销、全图验证与原始数据保护规则。
+
 # Project reporting conventions
 
 - 2026-12-07 standard pure Prefill policy is centralized in `experiment/architecture.py`. It combines the accepted segmented LTCM and `reuse-reclaim-kv` configuration with the paired Down B-read ordering and TE-private C policy. Use `experiment/run.py` for the standard model and `experiment/prefill_experiment.py` for historical memory controls. Retired branches, replay scripts, and end-to-end checks are documented in `experiment/results/prefill_baseline_20261207/REPORT_ZH.md`.
 
-- 2026-11-17 default policy: `experiment/run.py` CLI and `experiment/prefill_optimized.py` select final_share_scatter for every prompt length, with the standard H2048/L2/16-worker shape. No shape-dependent baseline selection. Custom low-level CLI uses `--legacy`; Python run() API unchanged. S256/S512/S1024 acceptance: `experiment/prefill_generalization_20261117/REPORT.md`; S1024 regresses 0.83% but remains selected by user direction. Other lengths are unvalidated; ineligible FFN tails preserve original full-K descriptors.
+- 2026-11-17 default policy: `experiment/run.py` CLI and `experiment/prefill_optimized.py` select final_share_scatter for every prompt length, with the then-standard H2048/L2/16-worker shape. No shape-dependent baseline selection. Custom low-level CLI uses `--legacy`; Python run() API unchanged. S256/S512/S1024 acceptance: `experiment/prefill_generalization_20261117/REPORT.md`; S1024 regresses 0.83% but remains selected by user direction. Other lengths are unvalidated; ineligible FFN tails preserve original full-K descriptors.
 
 - Report all new accelerator latency measurements, targets, comparisons, tables, and progress updates in **cycles**. Do not convert them to ms or us.
 - Simulator tick timestamps may be retained as raw evidence, but identify the tick-to-cycle conversion explicitly in analysis outputs.

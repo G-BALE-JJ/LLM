@@ -1,10 +1,155 @@
 # Prefill 交接｜编译期静态规划、LTCM 动态分配与流水重叠
 
-> 2026-12-16 更新　[本轮实现与联合结果](PREFILL_STATIC_DYNAMIC_RESULTS_20261216_ZH.md)和[编译复查入口](../experiment/static_prefill/README.md)已整理。按本轮决定，目标 CPU（Vanadis）的完整调度成本暂缓接入。已把接口缺口、隔离实测、复查命令和后续验收要求记录在[控制开销审计](PREFILL_STATIC_CONTROL_20261216_ZH.md)。本轮以固定硬件 SST 全图比较为准。
+**最新归档更新**　[295 组实验的无损归档和恢复命令](PREFILL_ARTIFACT_REVIEW_20261217_ZH.md)。部分运行的程序镜像、输出、参考、驻留观测和日志已移入归档，原路径缺失时先查清单。保留整个 compact_review_20261217_01 目录。下文早期空间与保留记录为历史快照。
 
-交接日期 2026-12-16。工作目录 `/data/jjgong/LLM`。本文件可直接交给新会话执行。上一轮 FFN 的 25 组实验已经结束。本轮待完成的是编译器实现、控制接口审计和新一轮联合验证。
+**2026-12-17 清理后更新**　[第三批节点清理记录与恢复命令](PREFILL_NODE_CLEANUP_20261217_ZH.md)覆盖 100 组中的 94 组。已释放 109.09 GiB，清理后可用 158.45 GiB。下文原始保留状态及余量为实验完成时快照。完整节点复查前需按清单恢复。
 
-## 1. 新会话任务
+**交接更新于 2026-12-17，工作目录为 `/data/jjgong/LLM`。** [ICCAD 路线图](ICCAD_PREFILL_RESEARCH_ZH.md)阶段 2 已完成跨组复核，阶段 3–4 已完成首轮受限 FFN 规划和留出实验。新一轮 [100 次完整运行](PREFILL_L1_PIPELINE_20261217_ZH.md)的稳定收益来自 LM 权重页对齐与现有直达，七形状等权 TTFT 几何平均降低 10.41%。B6 协作规划相对 B5 十对五胜五负，未采用。当前没有改标准配置，也未确立整机论文基线。
+
+## 可直接复制给新会话
+
+> 在 /data/jjgong/LLM 继续单层完整纯 Prefill 优化。先读 AGENTS.md、本交接文档、docs/PREFILL_L1_PIPELINE_20261217_ZH.md 和 docs/ICCAD_PREFILL_RESEARCH_ZH.md 的阶段记录。固定 TU、端口、时序、精度和原同步依赖。用户已明确暂不增加同步依赖，优先现有调度和布局优化，关键机制须经用户审批。先用已有轨迹核对 LM 权重页对齐和 B5/B6 差值。关注组间争用、最晚完成路径和 Down 的同窗 B 抵达、部分和换列。不要只优化组内累计时间。完整 Vanadis 调度成本暂缓。保留工作树和原始实验数据。归档后剩余磁盘约 836 GiB，启动新运行前逐项估算容量，禁止自动清理。
+
+## 一、已完成与尚未完成
+
+|事项|状态|已有证据与剩余工作|
+|---|---|---|
+|离线任务图编译、依赖与生命周期|已完成初版|[编译器](../experiment/static_prefill/compiler.py)和[图检查](../experiment/static_prefill/graph.py)已生成真实任务、读者、交换和 Tile 计划。私有 B 链只证明可复用性，**未绑定**跨任务物理工作区。|
+|Attention 输出、Q 布局、QKV/RoPE、Norm、FFN 分块、末行与词表|已完成首轮消融|[历史两层 119 组](PREFILL_STATIC_DYNAMIC_RESULTS_20261216_ZH.md)已验证，选定组合已迁移到单层。并非所有旧变换都在单层逐项重测。|
+|阶段 1 单层对照、TE/TU 排程和 N 窗重叠|已完成|[52 组报告](PREFILL_TU_L1_20261217_ZH.md)与[结果表](PREFILL_TU_L1_20261217.csv)。62 cycles 分解已由逐命令实测确认。split+seam 是对照候选，短序列存在退化。|
+|阶段 2 共享组与写回|已复核并跨组验证|[原 49 组报告](PREFILL_OVERLAP_L1_20261217_ZH.md)和[配对差值](PREFILL_L1_COHORT_20261217.csv)。剔除原样本后 5/14 个组与路径组合出现翻转，17/28 个 TTFT 方向预测正确。|
+|流水与 LM 尾段|已完成现有数据路径首轮优化|[按核交互时间线](PREFILL_L1_TIMELINE_20261217.html)。LM 权重页对齐加直达最稳定。Down 已分离同窗连续 K、同 K 窗换列和跨 K 窗的间隔。C 存取和回调尚未完全分开。|
+|阶段 3–4 资源模型和规划器|首轮受限动作已实现|[规划器](../experiment/static_prefill/ffn_planner.py)、[同预算全图增量](PREFILL_L1_PLANNER_20261217.csv)。检查单读者第五对的页和目录预算，比较 B3 至 B6，含穷举、简化排序与留出输入。缺多窗口、跨组共享服务预测及更多留出验证。|
+|阶段 5 目标软件执行与接口|按用户决定暂缓|[控制审计与恢复条件](PREFILL_STATIC_CONTROL_20261216_ZH.md)已记录隔离 RV64 实测。Guest 只提交和等待整请求，逐对象操作尚未闭环。差量描述符和未经校准的 Persistent 绑定继续停用。|
+|阶段 6–7 联合 DMA 与论文验证|未完成|已测直达、页对齐和两种留出。仍缺固定驻留下的按需、固定距离、消费者驱动 B7 对照，B0–B2 和更广泛的输入、容量与成本验证。|
+
+## 二、当前可比较的结果
+
+所有新纯 Prefill 均用 **layers=1、decode=0**，从请求准入到首 token 写回 ACK 且所属 Manager 收到完成。包含 Final RMSNorm、完整 LM Head 和 argmax。直接读 performance.json 的 ttft_cycles，1,000 SST ticks 为 1 cycle。禁止跨层数折算。下表为单层 S1024，同一硬件与数值契约。
+
+|方案|TTFT cycles|用途|
+|---|---:|---|
+|joint+role，原双波 wave|4,726,330|首轮排程参照|
+|split+seam，即原路径 base|4,527,610|后续固定排程的配对起点，TU 利用率 21.846%|
+|base 加 dma|4,401,435|现有 persistent_weights 从 1 切到 2。七形状等权几何平均耗时降低 3.66%，S256、S512 退化。|
+|leader+peer+dma|4,380,015|按已观察到的 Worker 12/13 选组，仅为诊断样本，禁止把固定编号当成通用方案。|
+|权重仅移址，原路径|4,498,029|LM 权重页内偏移仍为 2,048 B|
+|权重页对齐，原路径|4,265,549|仅重定位只读 LM 权重，任务数与同步依赖不变|
+|权重页对齐加直达，B3|4,244,495|下一轮强对照，保留手写驻留，未更改默认值|
+|同样布局和直达，B5 / B6|4,245,977 / 4,258,755|B6 比 B5 多花 12,778 cycles|
+
+原双波的典型间隔 62 cycles 含 39 广播、17 分发和 6 控制。split 将典型 Tile 启动周期从 146 降至 125。页对齐加直达与 base 的 LM 首发均为 3,586,812，HBM 均为 1,636,083,204 B。LM 跨度从 939,495 降至 656,396，第一批最长写回从 304,656 降至 13,957 cycles。读写仍过实际端口和 ACK。其他形状的 LM 可与尚未退休的 Down 竞争，不能只按算子顺序归因。
+
+## 三、下一轮按此顺序推进
+
+1. **优先复核与利用现有证据。** [100 次新运行汇总](PREFILL_L1_PIPELINE_20261217.csv)和[全图报告](PREFILL_L1_PIPELINE_20261217_ZH.md)已核对 2,218,164 个张量、1,312 笔 C 保护和 172,032 块读写 ACK。末段权重的逻辑地址目前有空洞，需在不改变其他资源下评估更紧凑的预布局。保持只读内容逐字节可逆，复核各形状不同的 HBM 分片。
+2. **重估协作目标。** 先在 [B5/B6 逐组预测](../experiment/results/ffn_plan_l1_20261217_01/verified/final/prediction.csv)上检验组间争用与最晚完成路径。简化模型用两核成对排序即可达到小图穷举最优，不能声称 DP 有独立收益。用相同布局、相同动作、相同预算比强规则。保留原有单读者和双读者语义。KV4 和 S128 已作首轮留出，后续调参后须另留新输入。
+3. **减少暴露的流水空档。** [Down 全部边界](../experiment/results/cohort_l1_20261217_01/operands/down_summary.csv)中 S1024 同窗 B 额外间隔合计 623,440 worker·cycles。1,984 次同一 K 窗换列全空闲合计 682,650 worker·cycles，另有 48 次跨 K 窗。先从已存在的权重槽、读序、C 保存与恢复轨迹检验可隐藏的部分，避免重复计时。不得增加同步依赖或 TU 操作数上下文。
+4. **证据边界。** 目标处理器的整图扫描与调度成本尚未闭环。所有新机制均先明确状态、端口、竞争、反压、回退和完成语义，关键改动先审批。正式评测需保持全图逐位、KV、首 token、Down C 进展与资源归还校验。保留失败样本和对照，更新路线图。
+
+## 四、工程现场和安全边界
+
+- 当前 HEAD 为 `abcf67a`，有大量既有修改、未跟踪源码和历史删除。**新会话必须沿用当前工作树**。不要 reset、clean、覆盖或只按 HEAD 重建。最新实验依赖本机忽略目录中的冻结库和输入。交接检查时未发现运行中的 sstsim.x，归档后剩余约 836 GiB，启动前重查。
+- 本轮[复跑入口与限制](PREFILL_L1_PIPELINE_20261217_ZH.md)覆盖 `cohort_l1_20261217_01`、`lm_columns_l1_20261217_01`、`lm_weight_l1_20261217_01`、`ffn_holdout_l1_20261217_01`、`ffn_plan_l1_20261217_01/verified` 和 `ffn_page_l1_20261217_01`。跨组及规划器用最终 final 表。9 个中断目录保留在规划器父目录。窗口化 GM/HBM 诊断另见 `lm_hbm_l1_20261217_01/final`，仅用于归因。完整证据见 [summary.json](../experiment/results/l1_pipeline_20261217_01/summary.json)。
+- [单层入口](../experiment/static_prefill/tu_l1.py)生成图和输入。[上轮实验入口](../experiment/static_prefill/overlap_l1.py)默认读取 tu_l1_20261217_01 的 graphs、inputs、runs 和 build_seam，检查源与库哈希。[审核入口](../experiment/static_prefill/overlap_analysis.py)要求运行目录全部完成。前一轮 49 组看 final，screen、verified 为中间快照。历史 campaign.py 使用两层冻结图。普通 run.py 的默认管理策略也与本轮不同。
+- 固定每 Worker 64 TU、每 TU 单份 A/B、2 MiB LTCM、4 KiB 页、72 项、最多 4 段、1R/1W 各 256 B/cycle、16 DMA 在途。保留实际 NoC/HBM、TE 私有 C、FP16、在线递推、K 顺序及 KV 语义。Down 首窗前保证 C、目录与需求 DMA，借用须能独立归还。只用已有接口和资源。任何关键机制改动先报批，当前禁止用 TU 架构变更优化。
+- [12 月 16 日保留记录](PREFILL_STATIC_ARTIFACTS_20261216_ZH.md)已由[12 月 17 日清理记录](PREFILL_NODE_CLEANUP_20261217_ZH.md)更新。实查两层 119 组与上一轮单层 49 组的 runs 下节点文件均已清理，TU 单层 52 组保留 120 个节点文件。普通轨迹分析不需恢复。单节点诊断按 inventory 和保留的 program.bin、output.bin 恢复到新目录并核对哈希。旧报告中的清理前余量和保留说明仅为当时快照。此前清理授权已执行完毕。原始数据、日志、压缩件、中断现场和硬链接按 [AGENTS.md](../AGENTS.md) 保护，批量删除须重新列明范围并获确认。
+
+### 首次只读检查
+
+```bash
+cd /data/jjgong/LLM
+git status --short
+df -h .
+ps -C sstsim.x -o pid,etimes
+head -40 AGENTS.md
+tu=experiment/results/tu_l1_20261217_01
+ov=experiment/results/overlap_l1_20261217_01
+wc -l "$ov/final/summary.csv" "$ov/final/pair12.csv"
+cat experiment/results/l1_pipeline_20261217_01/summary.json
+cat experiment/results/ffn_page_l1_20261217_01/final/comparison.csv
+sha256sum "$tu/build_seam/libhybrid.so"
+python3 - <<'CHECK'
+import json
+from pathlib import Path
+root = Path('experiment/results/overlap_l1_20261217_01/runs')
+for case in ('s1024-base', 's1024-dma', 's1024-leader+peer+dma'):
+    p = root / case
+    cfg = json.loads((p/'manifest.json').read_text())['config']
+    assert (cfg['layers'], cfg['decode']) == (1, 0)
+    print(case, json.loads((p/'performance.json').read_text())['ttft_cycles'])
+CHECK
+```
+
+已核对 libhybrid.so 的 SHA-256 应为 `d899627a4b6524f91c39e73f17176c396fcb339fcb59d3cf22dfba5acb82252e`。其余库见[构建记录](../experiment/results/tu_l1_20261217_01/final/libraries.json)。先查已有表和日志，确需新仿真时按[复现命令](PREFILL_L1_PIPELINE_20261217_ZH.md)选独立新目录，先估算保留空间。本轮含共享输入和中断现场的目录合计约 360 GiB。仅补缺失项，避免重写旧结果。
+
+---
+
+<details>
+<summary>历史材料｜以下为早期两层分析、当时的待办和旧命令，当前进度及执行顺序以上文为准</summary>
+
+## 2026-12-17 研究优先级｜跨算子统一解决阵列编程与计算的串行约束
+
+**当前阶段固定 TU 硬件架构。** 保持每 Worker 64 个 TU、每个 TU 一份矩阵和输入上下文，以及现有端口、带宽、编程时序和 MAC 完成语义。排除 TU 双缓冲、新增锁存或旁路、扩展端口及修改 TU 控制逻辑。仿真中也不得提前覆盖在用操作数或人为缩短服务时间。下文历史方案涉及 TU 改动时，以此约束为准。
+
+**P0 原始计划，首轮结果见文首。** 按用户决定，将阵列编程与 MAC 计算的串行约束作为 TE/TU 共性问题处理。先在共享执行路径上明确操作数何时可覆盖、传输端口如何仲裁、计算何时能启动，再统一评估调度方案。FFN 提供了可复核的实例。62 cycles 是当前 FFN 配置下的典型间隔，其他算子的间隔和主导瓶颈仍需实测。
+
+|执行路径|需要对照的算子|重点区分|
+|---|---|---|
+|[ReuseWindowGemm](../src/sst/elements/golem/attention/reuseWindowGemm.h#L630)|Q/K/V、Wo、Gate/Up、Down|连续 Tile 的编程间隔、分组错峰、窗口切换与部分和保存恢复|
+|同一 GEMM 路径的 Attention 短任务|QK、PV|单任务首发准备和输出排空、任务间 Softmax 依赖及 LTCM 授权等待|
+|[ParallelNGemv](../src/sst/elements/golem/hybrid/parallelNGemv.h#L191)|LM Head|不同 TU 的编程与计算能否交错、单行并行度及权重供给|
+
+统一验证时，按 Worker、TU 组和任务关联 B 编程、A 分发、MAC 启停及完成回执。分别统计同一 TU 的覆盖限制、不同 TU 的端口竞争和上游数据未就绪时间，避免把重叠等待重复计入。先比较已有调度方式，按算子解释收益与退化，以同构建完整 Prefill TTFT、数值一致性和 Down C 进展决定取舍。本次仅记录方向，涉及关键机制或硬件变更仍须另行审批。
+
+## 2026-12-17 追加交接｜FFN 阵列编程和计算为何串行
+
+**下一步优先查同一 Worker 相邻 Tile 之间的 62 cycles。** 12 月 16 日的编译、接口审计和 119 组全图验证已完成，原任务说明保留在本文后半部分。当前用 [S1024 joint+role](../experiment/results/prefill_static_dynamic_20261216_01/runs/s1024-joint+role/) 做诊断，纯 Prefill TTFT 8,106,237 cycles，TU 平均计算利用率 24.354%，DMA 页拒绝为零，仍有 105 次其他页拒绝。只读复核已有轨迹及对应代码，未改运行时、硬件、默认策略或重跑 SST。Vanadis 逐任务开销按用户决定暂缓。
+
+### 先分清低利用率发生在哪里
+
+[连续里程碑](../experiment/results/prefill_static_dynamic_20261216_01/complete/stages.csv)中，两层 FFN 共 4,422,705 cycles，占 TTFT 54.56%。按原生 TU MAC 区间与里程碑求交，第一、二层 Attention 利用率为 13.34%、12.38%，FFN 为 35.83%、35.31%。单独按两层首 QK 派发到最后一次 Online Update 退休统计，Attention 核心为 4.27%。LM Head 从首个 logits 任务派发到最后一个退休共 612,093 cycles，利用率 0.65%。这些算子区间会重叠。全图复算得到 2,021,564,416 TU·cycles，与 [tu_utilization.json](../experiment/results/prefill_static_dynamic_20261216_01/runs/s1024-joint+role/tu_utilization.json) 一致。
+
+只看 1,056 个 Gate、Up、Down GEMM 各自的派发至退休区间，按每项 64 TU 的容量加权，40.60% 在计算，44.21% 是同一任务相邻 Tile 间该 Worker 的 64 个 TU 全空闲，12.69% 是两组错峰产生的未用容量，余下约 2.5% 在首发前、末次计算后及派发回执中。GEMM_WINDOW_FLOW 里的 wait_b_dma、wait_b_gm、wait_a 分别占上述任务时长的 1.36%、1.71%、0.08%。这些是调度器显式等待，可和 MAC 重叠。wait_array 约 39% 时经常正有 TU 在算，不能加到空闲时间中。即使 B 已经从 HBM 到了 LTCM，仍要完成阵列编程。
+
+### 62 cycles 的可核对分解
+
+每个 64×64×64 Tile 广播一次 B，A 按两组各 32 个 TU 分发。两组 MAC 各持续 64 cycles，第二组总比第一组晚 20 cycles 启动。以 Worker 0 的 Gate 任务 25928 为例，原生请求 10305、10306 分别于 2,095,953、2,095,973 启动，第二组于 2,096,037 结束。下一块首组请求 10307 于 2,096,099 启动，差值正好 62 cycles。典型首组到下一首组为 146 cycles，计算利用率为 64/146 = 43.84%。20 cycles 的错峰已计入 146，不能再算进 62。
+
+|从上一块第二组 MAC 结束算起|cycles|依据|
+|---|---:|---|
+|完成通知到 GEMM 调度器|1|TE 的完成回调延迟，返回后 remaining_ 归零|
+|B 命令发射和广播|1 + 39|8,192 B，入口 256 B/cycle，1 个启动周期、32 个数据周期、6 级二叉扇出到 64 个 TU|
+|B 完成到第一组 A 命令提交|1|完成回调安排下一步，由调度器 tick 推进|
+|A 命令发射和分发|1 + 17|32×64×2 = 4,096 B，启动 1 加传输 16|
+|A 完成到 launch 提交，再到 MAC 启动|1 + 1|一次调度衔接和一次 TE 命令发射|
+|合计|62|39 广播、17 分发、6 个控制及衔接周期|
+
+**证据边界。** 本轮保留了 MAC 原生事件和任务汇总。62 和 20 是实测间隔，39 和 17 由端口模型计算，6 的细分按无阻塞路径的回调和 tick 顺序推导，尚缺逐命令时间戳独立确认。任务 25928 的 group_program 为 10,240 cycles，除以 256 次广播得到 40，与 1 + 39 一致。16 个 Worker 全图阵列统计的广播、分发入队拒绝均为零，这不能排除排队。参见 [GEMM 状态机](../src/sst/elements/golem/attention/reuseWindowGemm.h#L630)、[TE 发射与回执](../src/sst/elements/golem/tileengine/tileEngine.h#L2334)、[端口服务公式](../src/sst/elements/golem/array/computeArray.h#L734)和 [Worker tick 顺序](../src/sst/elements/golem/hybrid/hybridRuntime.cc#L5159)。
+
+### 哪些间隔有额外等待
+
+复核时按 [任务轨迹](../experiment/results/prefill_static_dynamic_20261216_01/runs/s1024-joint+role/trace.csv.tasks.csv) 的 task ID 对应 program.bin 输出 Tensor，在同 Worker 的 worker_start_cycle 至 worker_end_cycle 内匹配 [sst.log](../experiment/results/prefill_static_dynamic_20261216_01/runs/s1024-joint+role/sst.log) 的 array/compute，按 start_tick 排序。每 1,000 ticks 为 1 cycle。校验每条 client=32、历时 64 cycles，连续两条配成一个 Tile。同一任务内用下一对首组开始减当前对末组结束，每第 32 块之后另列边界，排除跨任务间隔。
+
+|两层合计|窗口内次数|其中恰好 62|窗口内平均 cycles|每 32 块边界次数|边界平均 cycles|
+|---|---:|---:|---:|---:|---:|
+|Gate|126,976|122,279|65.07|3,584|235.15|
+|Up|126,976|123,553|63.38|3,584|230.58|
+|Down|126,976|123,786|63.22|4,064|343.98|
+
+共 393,216 个 Tile，392,160 个任务内间隔，最短 62，平均 69.88 cycles，369,618 个恰好 62（94.25%）。每 32 块边界只占 2.86%，却贡献超出 62 的 3,090,741 worker·cycles 中的 2,370,722（76.70%）。Gate/Up 要切换输出列块，Down 还涉及部分和与 A 窗口，须分别核对 drain、restore、输出 ACK 和下一窗口就绪。不能把边界差额全部归给 HBM，也不能直接当作 TTFT 收益。
+
+### 现有硬件能重叠到什么程度
+
+1. **同一 TU 不能提前覆盖下一块 B 或 A。** 16 个 Worker 都报告 operand_banks=1、matrix_contexts=64、input_contexts=64。每 TU 各有一份矩阵和输入。模型在 [MAC 完成事件](../src/sst/elements/golem/tileunit/tileUnitArrayModel.h#L174) 才调用 [computeBank](../src/sst/elements/golem/tileunit/tileUnitArrayModel.h#L719) 读取当前内容，[非零 bank 被拒绝](../src/sst/elements/golem/tileunit/tileUnitArrayModel.h#L1006)。一次广播覆盖两组，所以 programB 必须等两组完成。四个 LTCM 权重槽可以预取，无法替代 TU 内的第二份操作数。不能利用 SST 在传输末尾才写宿主数组的实现细节，让传输提前穿过同一 TU 的计算期。
+2. **不同 TU 组可尝试交错。** [已有开关](../src/sst/elements/golem/attention/reuseWindowGemm.h#L180)中 SCATTER_WAVE=1 强制两组。关掉它并令 ARRAY_GROUPS=2 后，第一组可在第二组计算时独立编程，但每块需两次 32 路 B 广播。单个 [阵列传输端口](../src/sst/elements/golem/array/computeArray.h#L926) 的 B+A 服务需求从 39+2×17=73 升至 2×(38+17)=110 cycles。增加的服务量和组间可重叠量需配对实测。若关掉 SCATTER_WAVE 且 ARRAY_GROUPS=1，则一次 64 路 A 分发需 33 cycles。按相同无阻塞口径首组间隔估计为 64+39+33+6=142 cycles，较 146 仅少 4，尚未实测。
+3. **建议先核对逐命令轨迹。** 用原配置短区间同时记录 TE command_queue、array_compute、matrix_broadcast、input_scatter、输出读取，核对 62 的细分和超长边界。再比较默认、单组、独立双组三种已有排程。开关影响所有合资格 GEMM，需单列 QKV、QK/PV、Wo 的变化并以同构建全图 TTFT 评价。必须保持 K 顺序、FP16、末读写 ACK、原端口及 Down C 进展。若现有分组无法缩短稳定间隔，优先优化每 32 块边界的输出排空、部分和保存恢复和下一窗口数据准备，记录现有硬件下仍无法隐藏的延迟。
+
+## 2026-12-16 原始交接（以下为历史任务与对照）
+
+工作目录 `/data/jjgong/LLM`。原交接时上一轮 FFN 的 25 组实验已经结束，后续验证结果见文首链接。
+
+## 1. 历史任务（已由文首进度表替代）
 
 在现有硬件上，优先减少 LTCM 拒绝、提高有效数据复用、减少 HBM 往返，并降低完整纯 Prefill 的 TTFT。先做可离线验证的前端变换和控制接口审计。**第一项实现选 Attention 最终拼接的分布式映射**，同时建立原始依赖与存储生命周期检查，继而验证直接写最终布局、FFN 窗口、QKV 和尾段流水的交互。用全图结果选择方案。
 
@@ -107,3 +252,5 @@ cat experiment/results/ffn_early_20261216/complete/summary.csv
 3. 一轮匹配的完整 Prefill 实验覆盖 direct、可复现的 FFN 候选、各独立变换及关键组合。重点比较分布式 Copy 与直接写、生命周期规划与窗口调度、拼接与 Wo、末行优先与词表均衡。仅对已具备开销依据的机制做正式评价。保持统一策略，记录未触发的分支与退化。相同任务图要求 program 与计划哈希一致，改图时保存原输入与逻辑 oracle 等价证明及变换清单。
 4. 对每组验证逐位 Tensor、KV、首 token、架构审计、资源清账、无死锁、Down C 保护兑现。对关闭开关做基线轨迹回归。输出 TTFT、阶段区间、任务等待与重叠、TU 利用率、DMA 请求与反压、HBM 字节、页与目录峰值、分段和拒绝原因、已发布及实际消费的数据、保护区和空闲保留成本。用同构建对照解释收益与代价。
 5. 交付前端和合规 Runtime 代码、可复现实验入口、架构接口与成本表、逐组结果和中文报告。记录候选去留、尚缺证据、源码与库哈希、磁盘余量和恢复命令。中断后先核对进程、日志、验证状态与已完成用例，只补缺失部分。遇到硬件审批或容量限制时，交付已完成的独立工作和具体阻塞点。
+
+</details>

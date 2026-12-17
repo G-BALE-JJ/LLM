@@ -1,0 +1,82 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1160" height="480" viewBox="0 0 1160 480">
+<title>Two workers waiting to start shared work. A local improvement can delay the group.</title>
+<rect width="1160" height="480" fill="#fff"/>
+<g font-family="DejaVu Sans, sans-serif">
+<text x="30" y="40" fill="#142e44" font-size="27" font-weight="700" text-anchor="start">When should a leader spill a local tile?</text>
+<text x="30" y="74" fill="#475e70" font-size="17" font-weight="400" text-anchor="start">Same decision in both cases. The leader becomes ready 4 cycles earlier. Extra DMA delays its peer by 2 cycles.</text>
+<line x1="580" x2="580" y1="106" y2="398" stroke="#d9e2e9" stroke-width="1.5" stroke-dasharray="none"/>
+<text x="30" y="130" fill="#142e44" font-size="22" font-weight="700" text-anchor="start">A    Peer has enough slack</text>
+<text x="30" y="202" fill="#475e70" font-size="17" font-weight="700" text-anchor="start">Keep</text>
+<text x="167" y="185" fill="#142e44" font-size="16" font-weight="400" text-anchor="end">Leader</text>
+<line x1="181" x2="431" y1="179" y2="179" stroke="#475e70" stroke-width="21" stroke-dasharray="none"/>
+<text x="425" y="184" fill="#ffffff" font-size="14" font-weight="700" text-anchor="end">10</text>
+<text x="167" y="220" fill="#142e44" font-size="16" font-weight="400" text-anchor="end">Peer</text>
+<line x1="181" x2="306" y1="214" y2="214" stroke="#475e70" stroke-width="21" stroke-dasharray="none"/>
+<text x="300" y="219" fill="#ffffff" font-size="14" font-weight="700" text-anchor="end">5</text>
+<line x1="431" x2="431" y1="160" y2="232" stroke="#142e44" stroke-width="1.5" stroke-dasharray="4 3"/>
+<text x="30" y="300" fill="#00786b" font-size="17" font-weight="700" text-anchor="start">Spill</text>
+<text x="167" y="283" fill="#142e44" font-size="16" font-weight="400" text-anchor="end">Leader</text>
+<line x1="181" x2="331" y1="277" y2="277" stroke="#00786b" stroke-width="21" stroke-dasharray="none"/>
+<text x="325" y="282" fill="#ffffff" font-size="14" font-weight="700" text-anchor="end">6</text>
+<text x="167" y="318" fill="#142e44" font-size="16" font-weight="400" text-anchor="end">Peer</text>
+<line x1="181" x2="356" y1="312" y2="312" stroke="#00786b" stroke-width="21" stroke-dasharray="none"/>
+<text x="350" y="317" fill="#ffffff" font-size="14" font-weight="700" text-anchor="end">7</text>
+<line x1="356" x2="356" y1="258" y2="330" stroke="#142e44" stroke-width="1.5" stroke-dasharray="4 3"/>
+<line x1="181" x2="531" y1="340" y2="340" stroke="#475e70" stroke-width="1.5" stroke-dasharray="none"/>
+<line x1="181" x2="181" y1="340" y2="346" stroke="#475e70" stroke-width="1.5" stroke-dasharray="none"/>
+<text x="181" y="365" fill="#475e70" font-size="14" font-weight="400" text-anchor="middle">0</text>
+<line x1="231" x2="231" y1="340" y2="346" stroke="#475e70" stroke-width="1.5" stroke-dasharray="none"/>
+<text x="231" y="365" fill="#475e70" font-size="14" font-weight="400" text-anchor="middle">2</text>
+<line x1="281" x2="281" y1="340" y2="346" stroke="#475e70" stroke-width="1.5" stroke-dasharray="none"/>
+<text x="281" y="365" fill="#475e70" font-size="14" font-weight="400" text-anchor="middle">4</text>
+<line x1="331" x2="331" y1="340" y2="346" stroke="#475e70" stroke-width="1.5" stroke-dasharray="none"/>
+<text x="331" y="365" fill="#475e70" font-size="14" font-weight="400" text-anchor="middle">6</text>
+<line x1="381" x2="381" y1="340" y2="346" stroke="#475e70" stroke-width="1.5" stroke-dasharray="none"/>
+<text x="381" y="365" fill="#475e70" font-size="14" font-weight="400" text-anchor="middle">8</text>
+<line x1="431" x2="431" y1="340" y2="346" stroke="#475e70" stroke-width="1.5" stroke-dasharray="none"/>
+<text x="431" y="365" fill="#475e70" font-size="14" font-weight="400" text-anchor="middle">10</text>
+<line x1="481" x2="481" y1="340" y2="346" stroke="#475e70" stroke-width="1.5" stroke-dasharray="none"/>
+<text x="481" y="365" fill="#475e70" font-size="14" font-weight="400" text-anchor="middle">12</text>
+<line x1="531" x2="531" y1="340" y2="346" stroke="#475e70" stroke-width="1.5" stroke-dasharray="none"/>
+<text x="531" y="365" fill="#475e70" font-size="14" font-weight="400" text-anchor="middle">14</text>
+<text x="30" y="365" fill="#475e70" font-size="15" font-weight="400" text-anchor="start">Time (cycles)</text>
+<text x="30" y="400" fill="#00786b" font-size="20" font-weight="700" text-anchor="start">Group ready at 10 → 7 cycles   (-3 cycles)</text>
+<text x="600" y="130" fill="#142e44" font-size="22" font-weight="700" text-anchor="start">B    Peer is already critical</text>
+<text x="600" y="202" fill="#475e70" font-size="17" font-weight="700" text-anchor="start">Keep</text>
+<text x="737" y="185" fill="#142e44" font-size="16" font-weight="400" text-anchor="end">Leader</text>
+<line x1="751" x2="1001" y1="179" y2="179" stroke="#475e70" stroke-width="21" stroke-dasharray="none"/>
+<text x="995" y="184" fill="#ffffff" font-size="14" font-weight="700" text-anchor="end">10</text>
+<text x="737" y="220" fill="#142e44" font-size="16" font-weight="400" text-anchor="end">Peer</text>
+<line x1="751" x2="1026" y1="214" y2="214" stroke="#475e70" stroke-width="21" stroke-dasharray="none"/>
+<text x="1020" y="219" fill="#ffffff" font-size="14" font-weight="700" text-anchor="end">11</text>
+<line x1="1026" x2="1026" y1="160" y2="232" stroke="#142e44" stroke-width="1.5" stroke-dasharray="4 3"/>
+<text x="600" y="300" fill="#b74d19" font-size="17" font-weight="700" text-anchor="start">Spill</text>
+<text x="737" y="283" fill="#142e44" font-size="16" font-weight="400" text-anchor="end">Leader</text>
+<line x1="751" x2="901" y1="277" y2="277" stroke="#b74d19" stroke-width="21" stroke-dasharray="none"/>
+<text x="895" y="282" fill="#ffffff" font-size="14" font-weight="700" text-anchor="end">6</text>
+<text x="737" y="318" fill="#142e44" font-size="16" font-weight="400" text-anchor="end">Peer</text>
+<line x1="751" x2="1076" y1="312" y2="312" stroke="#b74d19" stroke-width="21" stroke-dasharray="none"/>
+<text x="1070" y="317" fill="#ffffff" font-size="14" font-weight="700" text-anchor="end">13</text>
+<line x1="1076" x2="1076" y1="258" y2="330" stroke="#142e44" stroke-width="1.5" stroke-dasharray="4 3"/>
+<line x1="751" x2="1101" y1="340" y2="340" stroke="#475e70" stroke-width="1.5" stroke-dasharray="none"/>
+<line x1="751" x2="751" y1="340" y2="346" stroke="#475e70" stroke-width="1.5" stroke-dasharray="none"/>
+<text x="751" y="365" fill="#475e70" font-size="14" font-weight="400" text-anchor="middle">0</text>
+<line x1="801" x2="801" y1="340" y2="346" stroke="#475e70" stroke-width="1.5" stroke-dasharray="none"/>
+<text x="801" y="365" fill="#475e70" font-size="14" font-weight="400" text-anchor="middle">2</text>
+<line x1="851" x2="851" y1="340" y2="346" stroke="#475e70" stroke-width="1.5" stroke-dasharray="none"/>
+<text x="851" y="365" fill="#475e70" font-size="14" font-weight="400" text-anchor="middle">4</text>
+<line x1="901" x2="901" y1="340" y2="346" stroke="#475e70" stroke-width="1.5" stroke-dasharray="none"/>
+<text x="901" y="365" fill="#475e70" font-size="14" font-weight="400" text-anchor="middle">6</text>
+<line x1="951" x2="951" y1="340" y2="346" stroke="#475e70" stroke-width="1.5" stroke-dasharray="none"/>
+<text x="951" y="365" fill="#475e70" font-size="14" font-weight="400" text-anchor="middle">8</text>
+<line x1="1001" x2="1001" y1="340" y2="346" stroke="#475e70" stroke-width="1.5" stroke-dasharray="none"/>
+<text x="1001" y="365" fill="#475e70" font-size="14" font-weight="400" text-anchor="middle">10</text>
+<line x1="1051" x2="1051" y1="340" y2="346" stroke="#475e70" stroke-width="1.5" stroke-dasharray="none"/>
+<text x="1051" y="365" fill="#475e70" font-size="14" font-weight="400" text-anchor="middle">12</text>
+<line x1="1101" x2="1101" y1="340" y2="346" stroke="#475e70" stroke-width="1.5" stroke-dasharray="none"/>
+<text x="1101" y="365" fill="#475e70" font-size="14" font-weight="400" text-anchor="middle">14</text>
+<text x="600" y="365" fill="#475e70" font-size="15" font-weight="400" text-anchor="start">Time (cycles)</text>
+<text x="600" y="400" fill="#b74d19" font-size="20" font-weight="700" text-anchor="start">Group ready at 11 → 13 cycles   (+2 cycles)</text>
+<line x1="30" x2="1130" y1="420" y2="420" stroke="#cbd5de" stroke-width="1.5" stroke-dasharray="none"/>
+<text x="30" y="453" fill="#475e70" font-size="16" font-weight="400" text-anchor="start">Illustrative timings only. Dashed lines mark the last input-ready event. Other resources are assumed available.</text>
+</g></svg>

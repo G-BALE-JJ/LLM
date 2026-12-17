@@ -29,7 +29,7 @@ class PrefillBaselineTests(unittest.TestCase):
             with self.subTest(decode=decode), tempfile.TemporaryDirectory() as temp:
                 source, output = Path(temp), Path(temp) / 'run'
                 (source / 'manifest.json').write_text(json.dumps(
-                    {'config': {'prompt': 1024, 'decode': decode}}))
+                    {'config': {'prompt': 1024, 'decode': decode, 'layers': 2 if decode else 1}}))
                 program = SimpleNamespace(config=dict.fromkeys(RETIRED_KEYS, True))
 
                 def finish(_program, path, **_kwargs):

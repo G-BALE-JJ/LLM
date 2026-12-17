@@ -50,7 +50,7 @@ NETWORK_BANDWIDTH = {
 # Accepted final_share_scatter policy. The low-level interfaces still accept
 # caller-supplied scheduling options for custom workloads and comparisons.
 PREFILL_MODEL = dict(
-    managers=4, layers=2, heads=32, kv_heads=8, dim=64, intermediate=8192,
+    managers=4, layers=1, heads=32, kv_heads=8, dim=64, intermediate=8192,
     vocab=128256, seed=11, decode_mapping='parallel_n_prefetch', hbm_node_mib=2048,
     optimized_dataflow=True, gemv_pipeline=True, packed_weights=True,
     retain_prefill_input=True, prefill_n_split=True, exact_dependencies=True,

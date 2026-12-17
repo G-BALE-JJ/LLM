@@ -191,7 +191,7 @@ def allocation(path, metrics, tasks, timing, cfg):
                       'allocator_busy_cycles', 'allocations', 'allocation_backpressure')},
                    **{k:total(k, persistent) for k in ('read_spans', 'write_spans', 'mapped_tiles',
                       'issue_slot_cycles', 'full_cycles')})
-    require(metrics['mapped_tiles'] == 0 or cfg.get('persistent_weights') == 1, 'Unexpected weight path')
+    require(metrics['mapped_tiles'] == 0 or cfg.get('persistent_weights') in (1,2), 'Unexpected weight path')
     claims, rejected = pressure(path, metrics)
     claimed = {(int(r['worker']), int(r['task'])):r for r in claims}
     checks = [r for r in rows(path/'trace.csv.window_checks.csv') if r['early'] == '1']
@@ -319,16 +319,17 @@ def validate_layout(path, reference, manifest, tasks, st):
     require(expected == aliases, 'Unproven oracle aliases')
 
 
-def analyze(path):
+def analyze(path, *, l1=False, graph_root=None, control=None):
     complete = read(path / 'complete.json')
     shape, policy = complete['case'].split(':')
-    reference = source(shape, 'direct')
+    reference = (graph_root or path.parent.parent)/'graphs'/shape if l1 else source(shape, 'direct')
     m = read(path/'manifest.json')
     cfg = m['config']
-    check_config(cfg)
+    check_config(cfg, layers=1 if l1 else 2)
     require(accepted(path), 'Incomplete validation')
     require({p.name:digest(p) for p in plan_files(path)} == complete['plans'], 'Stale plan')
-    require(read(path/'resolved_network.json') == read(reference/'resolved_network.json'), 'Network drift')
+    network = (control or path.with_name(shape+'-wave')) if l1 else reference
+    require(read(path/'resolved_network.json') == read(network/'resolved_network.json'), 'Network drift')
     node_files = list(path.glob('hbm_*_node*.bin'))
     if len(node_files) == 8:
         require(all(f.stat().st_size == (cfg['hbm_node_mib'] << 20) for f in node_files), 'HBM size')
@@ -366,7 +367,7 @@ def analyze(path):
             'Task traffic sum')
     claims, rejects = allocation(path, metrics, tasks, ts, cfg)
     marks = {'prefill.' + r['label']:r['end'] for r in operators}
-    bounds = interval_bounds(marks, metrics['ttft'])
+    bounds = interval_bounds(marks, metrics['ttft'], layers=cfg['layers'])
     occupancy = stage_residency(path, bounds)
     intervals = [dict(case=path.name, stage=name, begin=a, end=b, cycles=b-a, **occupancy[name])
                  for name, a, b in bounds]

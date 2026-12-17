@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>单层 Prefill · LM Head 并发时间线</title>
+<style>
+:root{font-family:system-ui,"Noto Sans CJK SC",sans-serif;color:#122f44;background:#f4f6f7;font-size:15px}
+body{margin:0 auto;max-width:1480px;padding:2rem;line-height:1.6;font-variant-numeric:tabular-nums}
+header,.tools,.key,.grid,.summary{display:flex;flex-wrap:wrap;align-items:center;gap:1rem}
+header{justify-content:space-between;border-bottom:1px solid #bdcbd0;padding-bottom:1rem}
+h1{font-size:1.8rem;letter-spacing:.03em;line-height:1.3;margin:0}h2{font-size:1rem;margin:.2rem 0}
+p{margin:.6rem 0}.muted,small{color:#486172}
+label{font-weight:650}select,button{background:white;padding:.55rem;border:1px solid #879aa8;color:inherit;font-size:1rem;border-radius:5px;max-width:100%}
+button{cursor:pointer}button:hover{background:#e6edf2}
+.tools{margin:1.15rem 0}.summary{margin:.75rem 0 1.3rem;gap:0;background:#16384b;color:#fff;border-radius:7px}
+.summary div{flex:1 0 130px;padding:.7rem 1.15rem}.summary b{display:block;font-size:1.46rem;letter-spacing:.02em}
+.key{margin:.65rem 0}.key span:before{content:"";display:inline-block;vertical-align:middle;width:16px;height:10px;margin-right:6px;background:var(--sw)}
+.grid{align-items:stretch;gap:.9rem}section{min-width:0;background:#fff;flex:1 1 470px;padding:1rem;border:1px solid #d7e1e5;border-radius:7px}
+section svg{display:block;width:100%;margin-top:.5rem}svg text{font:13px system-ui,sans-serif;fill:#29475c}
+svg .axis{font-size:12px}svg .row{cursor:pointer}svg .row:hover .hit{fill:#cdeaf3}
+.selected{background:#e1f3f5;font-weight:650}.detail{background:#edf4f6;margin:0;padding:.65rem;font-size:.9rem;min-height:4.6rem}
+footer{line-height:1.7;color:#405a6a;margin:1rem 0}details{background:#fff;padding:.6rem;margin:.9rem 0}
+@media(max-width:680px){body{padding:1rem}h1{font-size:1.4rem}.tools{flex-direction:column;align-items:stretch}section{padding:.45rem}.summary b{font-size:1.2rem}.summary div{flex:1 0 110px}}
+</style>
+<header><h1>单层 Prefill 的 LM Head 时间线</h1><div>16 Worker · 64 TU / Worker · 周期单位 cycles</div></header>
+<div class="tools">
+<label>对照 <select id="a"></select></label>
+<label>候选 <select id="b"></select></label>
+<button id="swap">交换两组</button>
+<label>查看 Worker <select id="worker"></select></label>
+</div>
+<div class="summary" id="delta" aria-live="polite"></div>
+<div class="key">
+<span style="--sw:#197c83">首批 MAC 跨度</span>
+<span style="--sw:#435c99">第二批 MAC 跨度</span>
+<span style="--sw:#ce5323">请求写回至 Worker 结束</span>
+<span style="--sw:#bdc9cd">其余派发、准备及回执</span>
+</div>
+<p class="muted">横轴从各自首个 LM 任务派发开始。两图使用同一比例，点击任一行可对照两次执行。</p>
+<main class="grid"><section id="left"></section><section id="right"></section></main>
+<details><summary>如何读图与核对配置</summary>
+<p>上方差值均为候选减对照。TTFT 等于 LM 首发前、LM 跨度和最后 LM 退休至首 token 确认三个区间之和。数值为完整单层仿真，未计入完整目标软件调度开销。MAC 跨度含供数和端口等待。写回区间从逻辑请求时刻开始，含暂存、传输和 ACK，详细归因见报告中的后端追踪。</p>
+<p>base 为分组排程及 N 窗重叠，dma 使用已有直达路径，aligned 为词表输出重排，page 为只读权重页对齐，shift 只移址。g 后数字为分发核，L 让分发核保留第 5 块 Gate，P 让伙伴回写这块 Gate。b3、b4、b5、b6 分别是手写、按持有时长排序、逐核规划和协作组规划。</p>
+<p>kv4 组使用另一份单层输入。不同输入仅作形状对照，不计算跨输入收益。数据来自 LM 任务、写回记录及原生 MAC 事件，1,000 ticks 为 1 cycle。</p></details>
+<footer>保留全部词表和 argmax。每行的两次任务遵守本核完成依赖。并发 Worker 的区间不能直接相加为 TTFT 收益。</footer>
+<script>
+'use strict';
+const data=/* AUDITED_DATA */{};
+const $=id=>document.getElementById(id);
+function fmt(x){return x.toLocaleString('en-US')}
+function signed(x){return (x>0?'+':'')+fmt(x)}
+for(const id of ['a','b'])for(const name of Object.keys(data).sort())$(id).add(new Option(name,name));
+for(let w=0;w<16;w++)$('worker').add(new Option(w,w));
+$('a').value='s1024-base';$('b').value=data['s1024-page-dma']?'s1024-page-dma':'s1024-dma';$('worker').value='12';
+function chart(target,name,end){
+ const r=data[name], scale=510/end, x=t=>66+(t-r.lm_start)*scale;
+ const sel=+$('worker').value;
+ let svg='<svg viewBox="0 0 610 505" role="img" aria-label="按 Worker 分解的 LM Head 时间线">';
+ for(let w=0;w<16;w++){
+  const y=39+w*28, jobs=r.jobs.filter(j=>j[0]===w);
+  svg+='<g class="row" data-w="'+w+'"><rect class="hit" x="0" y="'+(y-15)+'" width="610" height="27" fill="'+(w===sel?'#d9eef1':w%2?'#f3f6f7':'#fff')+'"/>';
+  svg+='<text x="7" y="'+(y+3)+'">W'+w+(w===r.lm_last_worker?' ◆':'')+'</text>';
+  for(const [_,wave,dispatch,first,last,request,stop,retire] of jobs){
+   for(const [a,b,color] of [[dispatch,retire,'#bdc9cd'],[first,last,wave===1?'#197c83':'#435c99'],[request,stop,'#ce5323']]){
+    if(a!==null)svg+='<rect x="'+x(a)+'" y="'+(y-10)+'" width="'+Math.max(.25,(b-a)*scale)+'" height="16" fill="'+color+'"><title>W'+w+' · 第 '+wave+' 批 · '+fmt(b-a)+' cycles</title></rect>';
+   }
+  }
+  svg+='</g>';
+ }
+ for(let j=0;j<=4;j++){
+  const pos=66+510*j/4;
+  svg+='<line x1="'+pos+'" y1="23" x2="'+pos+'" y2="477" stroke="#345" opacity=".16"/><text class="axis" x="'+pos+'" y="16" text-anchor="middle">'+fmt(end*j/4)+'</text>';
+ }
+ svg+='<text x="5" y="497">◆ 最晚退休的 Worker</text></svg>';
+ const detail=r.jobs.filter(j=>j[0]===sel).map(([w,v,d,f,l,request,stop,retire])=>
+ 'W'+w+' 第 '+v+' 批　MAC '+fmt(l-f)+'　'+(request===null?'本地保留':'写回 '+fmt(stop-request))+'　退休 '+fmt(retire)).join('<br>');
+ $(target).innerHTML='<h2>'+name+'　TTFT '+fmt(r.ttft)+'</h2><small>LM 首发 '+fmt(r.lm_start)+'　跨度 '+fmt(r.lm_span)+'</small>'+svg+'<p class="detail">'+detail+'</p>';
+ $(target).querySelectorAll('[data-w]').forEach(g=>g.onclick=()=>{$('worker').value=g.dataset.w;render()});
+}
+function render(){
+ const a=$('a').value,b=$('b').value,l=data[a],r=data[b];
+ const same=a.split('-').includes('kv4')===b.split('-').includes('kv4');
+ const end=Math.ceil(Math.max(l.lm_span,r.lm_span)/100000)*100000;
+ const keys=['ttft','lm_start','lm_span','post_lm'];
+ $('delta').innerHTML=same?keys.map((k,i)=>'<div>'+['TTFT 变化','LM 首发变化','LM 跨度变化','最后确认区间变化'][i]+'<b>'+signed(r[k]-l[k])+'</b></div>').join(''):'<div>输入不同，仅展示各自时间线。</div>';
+ chart('left',a,end);chart('right',b,end);
+}
+for(const id of ['a','b','worker'])$(id).onchange=render;
+$('swap').onclick=()=>{const tmp=$('a').value;$('a').value=$('b').value;$('b').value=tmp;render()};
+render();
+</script></html>

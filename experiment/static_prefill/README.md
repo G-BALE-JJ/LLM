@@ -2,6 +2,19 @@
 
 这个目录包含项目自研的离线任务图编译器原型。输入是现有 Program/Replay 生成的纯 Prefill 描述符、manifest 和独立 golden，输出是新的标准任务镜像、依赖表、LTCM 计划和可审阅的 IR。执行端继续使用原 SST Runtime。不会生成 RISC-V 指令、创建物理页、在运行时重排矩阵或替换默认策略。
 
+## 单层实验
+
+后续纯 Prefill 使用 [tu_l1.py](tu_l1.py) 的单层图与同构建对照，见[单层配置](../../docs/PREFILL_TU_L1_20261217_ZH.md)。最新[流水与协作报告](../../docs/PREFILL_L1_PIPELINE_20261217_ZH.md)包含全部复现命令和[交互式时间线](../../docs/PREFILL_L1_TIMELINE_20261217.html)。仅分析先看 `experiment/results/l1_pipeline_20261217_01/verified.csv`。下列入口均保留已有依赖、TU 和调用端默认设置。
+
+|目的|生成和执行|独立核验|
+|---|---|---|
+|共享组预注册和第五块 Gate 配对|[cohort_l1.py](cohort_l1.py)|[cohort_analysis.py](cohort_analysis.py)、[group_timing.py](group_timing.py)、[window_budget.py](window_budget.py)|
+|Down 同窗、换列和部分和|已有被动轨迹|[pipeline_trace.py](pipeline_trace.py)、[down_c_timing.py](down_c_timing.py)|
+|LM 读写及地址布局|[lm_trace.py](lm_trace.py)、[lm_columns.py](lm_columns.py)、[lm_placement.py](lm_placement.py)|[lm_transport.py](lm_transport.py)、[lm_placement_check.py](lm_placement_check.py)|
+|B3 至 B6 和页对齐交叉验证|[holdout_l1.py](holdout_l1.py)、[plan_l1.py](plan_l1.py)、[ffn_page.py](ffn_page.py)|[plan_analysis.py](plan_analysis.py)、[ffn_page_check.py](ffn_page_check.py)、[l1_evidence.py](l1_evidence.py)|
+
+复跑应选新目录并按可用空间控制并发。完整实验保留独立的节点输出、组装输出、日志和验证，已有原始数据及中断现场不得覆盖。以下旧入口用于两层存档复查。
+
 ## 快速复查
 
 从项目根目录运行，选一个新目录。以下命令只做编译和离线验证，不启动 SST。

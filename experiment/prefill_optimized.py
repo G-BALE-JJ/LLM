@@ -17,6 +17,8 @@ def main(argv=None, *, add_experiment_arguments=None, select_experiment=None):
     parser.add_argument('--out', type=Path, required=True)
     parser.add_argument('--prompt', type=int, default=512, help='Prompt length (default 512)')
     parser.add_argument('--decode', type=int, default=0, help='Number of Decode steps after Prefill')
+    parser.add_argument('--layers', type=int, choices=(1, 2),
+                        help='Transformer layers (default 1 for Prefill, 2 with Decode). Use 2 for historical replay.')
     parser.add_argument('--source', type=Path, help='Replay an existing independently generated input/oracle')
     parser.add_argument('--xtilemc', type=Path, metavar='VANADIS_LIB_DIRECTORY',
                         help='Submit the request from a RISC-V guest')
@@ -58,17 +60,22 @@ def main(argv=None, *, add_experiment_arguments=None, select_experiment=None):
         os.environ['HYBRID_PREFILL_ROCC'] = '1'
         os.environ['HYBRID_VANADIS_LIB_DIRECTORY'] = str(args.xtilemc.resolve())
 
+    layers = args.layers if args.layers is not None else (2 if args.decode else PREFILL_MODEL['layers'])
     source = args.source
     if source is None:
         source = args.out.resolve().with_name(args.out.name + '_source')
         if source.exists():
             parser.error(f'Source already exists; use --source to reuse: {source}')
         Program(prompt=args.prompt, decode=args.decode, capacity=args.prompt + args.decode + 3,
-                **PREFILL_MODEL).build().save(source)
+                **dict(PREFILL_MODEL, layers=layers)).build().save(source)
     else:
         config = json.loads((source / 'manifest.json').read_text())['config']
         if (config['prompt'], config['decode']) != (args.prompt, args.decode):
             parser.error('--source prompt and Decode steps must match --prompt and --decode')
+
+        if config['layers'] != layers:
+            parser.error(f"--source has {config['layers']} layers, expected {layers}. "
+                         "Use matching inputs or specify --layers for historical replay.")
 
     os.environ.update(PREFILL_ENVIRONMENT)
     if args.ltcm_profile != 'off':
