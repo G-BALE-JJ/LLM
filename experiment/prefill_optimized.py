@@ -5,7 +5,8 @@ import os
 from pathlib import Path
 
 from architecture import (LTCM_BASE_CONFIG, PREFILL_ENVIRONMENT, PREFILL_FFN_TILE_N,
-                          PREFILL_LTCM_CONFIG, PREFILL_MODEL, PREFILL_SELECTED_CONFIG)
+                          PREFILL_LTCM_CONFIG, PREFILL_MODEL, PREFILL_SELECTED_CONFIG,
+                          PREFILL_PROJECTION_CONFIG, PROJECTION_LEGACY, PROJECTION_V02)
 from scheduling import spread_vectors, tile_ffn_producers
 from program import Program
 from replay_pipeline import Replay
@@ -20,6 +21,11 @@ def main(argv=None, *, add_experiment_arguments=None, select_experiment=None):
     parser.add_argument('--layers', type=int, choices=(1, 2),
                         help='Transformer layers (default 1 for Prefill, 2 with Decode). Use 2 for historical replay.')
     parser.add_argument('--source', type=Path, help='Replay an existing independently generated input/oracle')
+    parser.add_argument('--projection-contract', choices=(PROJECTION_V02, PROJECTION_LEGACY),
+                        default=PREFILL_PROJECTION_CONFIG['projection_contract'],
+                        help='Projection numerical contract for the input oracle')
+    parser.add_argument('--projection-timing', choices=('tilemc-v02', 'legacy'),
+                        help='Override Projection completion timing for a matched comparison')
     parser.add_argument('--xtilemc', type=Path, metavar='VANADIS_LIB_DIRECTORY',
                         help='Submit the request from a RISC-V guest')
     parser.add_argument('--ltcm-profile', choices=['off', 'events', 'shadow'], default='off')
@@ -38,6 +44,10 @@ def main(argv=None, *, add_experiment_arguments=None, select_experiment=None):
         parser.error('prompt must be positive and decode must be nonnegative')
     if args.out.exists():
         parser.error(f'Output already exists: {args.out}')
+    timing = args.projection_timing or ('legacy' if args.projection_contract == PROJECTION_LEGACY
+                                         else PREFILL_PROJECTION_CONFIG['projection_timing'])
+    if args.projection_contract == PROJECTION_LEGACY and timing != 'legacy':
+        parser.error('The legacy Projection oracle requires legacy timing')
     pure_prefill = args.decode == 0 and args.xtilemc is None
     if pure_prefill and args.ltcm_profile == 'shadow':
         parser.error('Use the allocator counters for dynamic LTCM; shadow assumes fixed addresses')
@@ -67,6 +77,7 @@ def main(argv=None, *, add_experiment_arguments=None, select_experiment=None):
         if source.exists():
             parser.error(f'Source already exists; use --source to reuse: {source}')
         Program(prompt=args.prompt, decode=args.decode, capacity=args.prompt + args.decode + 3,
+                projection_contract=args.projection_contract,
                 **dict(PREFILL_MODEL, layers=layers)).build().save(source)
     else:
         config = json.loads((source / 'manifest.json').read_text())['config']
@@ -76,6 +87,9 @@ def main(argv=None, *, add_experiment_arguments=None, select_experiment=None):
         if config['layers'] != layers:
             parser.error(f"--source has {config['layers']} layers, expected {layers}. "
                          "Use matching inputs or specify --layers for historical replay.")
+        source_contract = config.get('projection_contract', PROJECTION_LEGACY)
+        if source_contract != args.projection_contract:
+            parser.error(f'--source Projection oracle uses {source_contract}; requested {args.projection_contract}')
 
     os.environ.update(PREFILL_ENVIRONMENT)
     if args.ltcm_profile != 'off':
@@ -91,7 +105,7 @@ def main(argv=None, *, add_experiment_arguments=None, select_experiment=None):
         program.config.pop(key, None)
     spread_vectors(program)
     tile_ffn_producers(program, PREFILL_FFN_TILE_N)
-    program.config.update(LTCM_BASE_CONFIG, prefill_n_split=True,
+    program.config.update(LTCM_BASE_CONFIG, prefill_n_split=True, projection_timing=timing,
                           ltcm_verify_frames=args.ltcm_verify_frames, ltcm_timeline=args.ltcm_timeline)
     if pure_prefill:
         program.config.update(PREFILL_LTCM_CONFIG)

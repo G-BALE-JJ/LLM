@@ -5,7 +5,7 @@ from pathlib import Path
 import sys
 import sst
 sys.path.insert(0,str(Path(__file__).resolve().parent))
-from architecture import TE_PARAMS, SFU_PARAMS, LTCM_LAYOUT, NETWORK_BANDWIDTH
+from architecture import TE_PARAMS, SFU_PARAMS, LTCM_LAYOUT, NETWORK_BANDWIDTH, projection_tu_params
 
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/'test/golem/architecture'))
@@ -137,7 +137,8 @@ for w in range(workers):
     a=c.setSubComponent('tile_unit','golem.TileUnitArray',w)
     a.addParams({'verbose':0,'core_id':w,'clock':'1GHz','numTileUnits':64,
                  'cusPerTileUnit':64,'matrixBroadcastMaxFanout':64,'tuKCapacity':64,
-                 'inputOperandSize':4,'outputOperandSize':4,'modeledComputeCycles':64,'functionalCompute':1})
+                 'inputOperandSize':4,'outputOperandSize':4,'modeledComputeCycles':64,'functionalCompute':1,
+                 **projection_tu_params(config)})
     t=c.setSubComponent('tile_engine','golem.TileEngineLocal',w)
     t.addParams({'verbose':0,'dtype_is_float':1,'output_mode':'fusion'})
     t.addParams(TE_PARAMS)

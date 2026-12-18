@@ -5,6 +5,7 @@ import subprocess
 import tempfile
 import unittest
 ROOT=next(p for p in Path(__file__).resolve().parents if (p/'configure.ac').is_file())
+BUILD = Path(os.environ.get('HYBRID_BUILD_DIRECTORY', ROOT/'install/lib/sst-elements-library')).resolve()
 class NativeEngineTests(unittest.TestCase):
     def test_native_te_precision_and_explicit_panels(self):
         fast_path_available='timingNumericalFastPath' in (ROOT/'src/sst/elements/golem/tileunit/tileUnitArrayModel.h').read_text()
@@ -14,8 +15,8 @@ class NativeEngineTests(unittest.TestCase):
             flags=['-DTEST_PLACEMENT'] if placement else []
             subprocess.run(['g++','-std=c++17','-O1','-shared','-fPIC','-Wno-deprecated-declarations',*flags,
                 '-I/local/sstcore/include','-I'+str(ROOT/'src'),
-                str(ROOT/'test/golem/unit/native_engine_driver.cpp'),str(ROOT/'install/lib/sst-elements-library/libgolem.so'),
-                '-Wl,-rpath,'+str(ROOT/'install/lib/sst-elements-library'),'-o',str(p/'libllmnative.so')],check=True)
+                str(ROOT/'test/golem/unit/native_engine_driver.cpp'),str(BUILD/'libgolem.so'),
+                '-Wl,-rpath,'+str(BUILD),'-o',str(p/'libllmnative.so')],check=True)
             cfg=p/'config.py';cfg.write_text("""import os,sst
 sst.setProgramOption('timebase','1ps')
 for instance in range(int(os.environ.get('CHECK_INSTANCES','1'))):
@@ -40,7 +41,7 @@ for instance in range(int(os.environ.get('CHECK_INSTANCES','1'))):
                 print('CASE',placed,replicate,functional,fast,flush=True)
                 extra_env={'CHECK_TIMING_FAST_PATH':str(fast)} if fast_path_available else {}
                 result=subprocess.run(['/local/sstcore/bin/sst','--no-env-config',
-                    '--lib-path='+str(p)+':'+str(ROOT/'install/lib/sst-elements-library'),str(cfg)],
+                    '--lib-path='+str(p)+':'+str(BUILD),str(cfg)],
                     env=dict(os.environ,**extra_env,CHECK_PLACED=str(placed),CHECK_REPLICATE=str(replicate),CHECK_FUNCTIONAL=str(functional)),
                     capture_output=True,text=True,timeout=60)
                 self.assertEqual(result.returncode,0,result.stdout+result.stderr)
@@ -51,7 +52,7 @@ for instance in range(int(os.environ.get('CHECK_INSTANCES','1'))):
                 self.assertEqual(cycles[(0,0,0,0)],cycles[(0,0,0,1)],'Same-build numerical fast path changes TE event cycles')
             if placement:
                 result=subprocess.run(['/local/sstcore/bin/sst','--no-env-config',
-                    '--lib-path='+str(p)+':'+str(ROOT/'install/lib/sst-elements-library'),str(cfg)],
+                    '--lib-path='+str(p)+':'+str(BUILD),str(cfg)],
                     env=dict(os.environ,CHECK_PLACED='1',CHECK_REPLICATE='1',CHECK_FUNCTIONAL='1',CHECK_INSTANCES='2'),
                     capture_output=True,text=True,timeout=60)
                 self.assertEqual(result.returncode,0,result.stdout+result.stderr)

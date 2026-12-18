@@ -13,7 +13,6 @@ public:
         return cus_.at(row).dot(matrix,input,k);
     }
     GolemFp16 projectionDot(size_t row,const T* matrix,const T* input,size_t k) const {
-        // Preserve the existing prefill FP16 multiply/add rounding exactly.
         return projectionCus_.at(row).dotConverted(matrix,input,k);
     }
 private:

@@ -21,6 +21,7 @@ def _build_locked():
               ROOT / 'src/sst/elements/golem/globalmemory/globalmemory.cc',
               ROOT / 'src/sst/elements/golem/requestscheduler/requestscheduler.cc']
     headers = sorted((ROOT / 'src/sst/elements/golem').rglob('*.h'))
+    headers += sorted((ROOT / 'src/sst/elements/golem').rglob('*.def'))
     def target(name, sources, deps, extra=()):
         out = BUILD / name
         digest = hashlib.sha256((' '.join(flags) + str(extra)).encode())

@@ -38,10 +38,11 @@ public:
     const WeightLookaheadStats& lookaheadStats() const { return lookaheadStats_; }
     void start(uint32_t tiles,uint32_t kTiles,Input input,Weight weight,Output output,
                std::function<void()> done,bool enablePrefetch=true,bool streaming=false,WeightBatch weightBatch={},
-               WeightLookahead lookahead={}) {
-        if(active_ || !tiles || tiles>64 || !kTiles)throw std::runtime_error("invalid parallel N GEMV");
+               WeightLookahead lookahead={}, uint32_t finalK=64) {
+        if(active_ || !tiles || tiles>64 || !kTiles || !finalK || finalK>64)
+            throw std::runtime_error("invalid parallel N GEMV");
         ids_.resize(tiles);for(uint32_t j=0;j<tiles;++j)ids_[j]=j;
-        kTiles_=kTiles;input_=std::move(input);weight_=std::move(weight);
+        kTiles_=kTiles;finalK_=finalK;input_=std::move(input);weight_=std::move(weight);
         output_=std::move(output);done_=std::move(done);
         launches_=groups_=launchMask_=completionMask_=0;highWater_=0;active_=true;kt_=0;prefetchWeights_.clear();
         prefetchReady_=prefetchInputReady_=false;enablePrefetch_=enablePrefetch;streaming_=streaming;weightBatch_=std::move(weightBatch);
@@ -96,7 +97,7 @@ public:
                 [this](bool ok,uint64_t){check(ok);pending_=false;stage_=Launch;}))pending_=false;
         } else if(stage_==Launch) {
             remaining_=ids_.size();
-            if(te_->launchGemmArrayGroupActiveBank(ids_,0,kt_?1:0,64,cycle_,
+            if(te_->launchGemmArrayGroupActiveBank(ids_,0,kt_?1:0,activeK(kt_),cycle_,
                 [this](uint32_t tu,uint64_t){
                     if(tu>=64)throw std::runtime_error("invalid TU completion ID");
                     completionMask_|=uint64_t(1)<<tu;
@@ -206,7 +207,7 @@ private:
             if(s.state==StreamSlot::Launchable){
                 const uint32_t tile=s.tile,k=s.k;
                 // Never overwrite a TU before its preceding K accumulation ends.
-                if(te_->launchGemmArrayGroupActiveBank({tile},0,k?1:0,64,cycle_,
+                if(te_->launchGemmArrayGroupActiveBank({tile},0,k?1:0,activeK(k),cycle_,
                     [this](uint32_t tu,uint64_t){
                         streamBusy_[tu]=false;completionMask_|=uint64_t(1)<<tu;++streamCompleted_;
                     })){
@@ -292,6 +293,8 @@ private:
     std::array<Slot,4>slots_{};std::vector<uint32_t>ids_;Values inputValues_;
     Stage stage_=Load;bool active_=false,inputIssued_=false,inputReady_=false,pending_=false;
     uint32_t kt_=0,kTiles_=0,next_=0,programmed_=0,remaining_=0,highWater_=0;
+    uint32_t finalK_=64;
+    uint32_t activeK(uint32_t tile) const { return tile + 1 == kTiles_ ? finalK_ : 64; }
     std::array<bool,4>prefetchSlotBusy_{};
     std::vector<Values>prefetchWeights_;
     std::vector<bool>prefetchWeightReady_;

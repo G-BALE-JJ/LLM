@@ -8,7 +8,7 @@ import re
 import subprocess
 import time
 import numpy as np
-from architecture import LTCM_LAYOUT
+from architecture import LTCM_LAYOUT, PROJECTION_LEGACY, projection_tu_params
 from build import ROOT, build
 from program import Program
 from network_build import network_libraries
@@ -20,8 +20,10 @@ def record_provenance(path,libraries,backend):
            ROOT/'experiment/program.py',ROOT/'experiment/metrics.py',path/'program.bin']
     files.extend(sorted((ROOT/'src/sst/elements/golem').rglob('*.h')))
     files.extend(sorted((ROOT/'src/sst/elements/golem').rglob('*.cc')))
+    files.extend(sorted((ROOT/'src/sst/elements/golem').rglob('*.def')))
     files.extend([ROOT/'experiment/resident_evidence.py',ROOT/'experiment/dataflow_plan.py',ROOT/'experiment/reference_gemm.py',ROOT/'experiment/reference_gemm.cpp',ROOT/'experiment/architecture.py',ROOT/'experiment/weight_layout.py',ROOT/'experiment/attention_pipeline.py',ROOT/'experiment/run.py',ROOT/'experiment/build.py',ROOT/'experiment/elements.cpp',
-                  ROOT/'test/attention_cluster_8qk_8pv/sfu_fp16_v5_reference.py'])
+                  *(ROOT/'test/attention_cluster_8qk_8pv'/name for name in (
+                      'sfu_fp16_reference.py', 'sfu_fp16_v2_reference.py', 'sfu_fp16_v5_reference.py'))])
     files.extend(ROOT/'experiment'/name for name in (
         'network_build.py', 'persistent_policy.py', 'prefill_optimized.py', 'prefill_experiment.py', 'scheduling.py', 'replay_pipeline.py'))
     if json.loads((path/'manifest.json').read_text())['config'].get('ltcm_rtl_timing'):
@@ -137,6 +139,9 @@ def run_prepared(program,path,backend='real',validator=validate,sim_timeout=600,
     wall_start=time.perf_counter()
     path=Path(path).resolve()
     program.config['ltcm']=LTCM_LAYOUT
+    program.config.setdefault('projection_contract', PROJECTION_LEGACY)
+    params = projection_tu_params(program.config)
+    program.config.setdefault('projection_timing', 'tilemc-v02' if params['projectionV02Timing'] else 'legacy')
     program.config['memory_backend']='merlin_ramulator2' if backend=='real' else 'bounded_interface_not_noc_or_ramulator'
     program.config['max_cycles']=max_cycles
     program.config['host_fp16_simd']=os.environ.get('HYBRID_HOST_FP16_SIMD','0')=='1'

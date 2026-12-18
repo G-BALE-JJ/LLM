@@ -102,6 +102,8 @@ public:
         {"clock", "Array clock frequency", "1GHz"},
         {"arrayLatency", "Latency of array operation", "100ns"},
         {"modeledComputeCycles", "Modeled compute latency in array clock cycles", "1"},
+        {"projectionFp32", "Use TileMC v0.2 FP16 dots with FP32 partial C for Hybrid Projection", "1"},
+        {"projectionV02Timing", "Use TileMC v0.2 FP16 completion timing for Hybrid Projection", "1"},
         {"arrayMacPerCuPerCycle", "Active input columns processed per compute unit per array cycle", "1"},
         {"arrayPipelineDepth", "Fixed compute pipeline latency added to active-column execution", "0"},
         {"numTileUnits", "Native TU count; alias of numArrays", "1"},
@@ -891,13 +893,12 @@ protected:
             arrayPipelineDepth;
     }
 
-    void recordActiveKLaunch(uint32_t activeColumns, SimTime_t activeCycles) {
+    void recordActiveKLaunch(uint32_t activeColumns, SimTime_t activeCycles, SimTime_t fullWidthCycles) {
         if (activeColumns >= inputArraySize) return;
         activeKLaunches_ += 1;
         activeKColumns_ += activeColumns;
         activeKComputeCycles_ += activeCycles;
-        const uint64_t avoided = modeledComputeCycles > activeCycles ?
-            modeledComputeCycles - activeCycles : 0;
+        const uint64_t avoided = fullWidthCycles > activeCycles ? fullWidthCycles - activeCycles : 0;
         activeKFullWidthCyclesAvoided_ += avoided;
         statActiveKLaunches_->addData(1);
         statActiveKColumns_->addData(activeColumns);

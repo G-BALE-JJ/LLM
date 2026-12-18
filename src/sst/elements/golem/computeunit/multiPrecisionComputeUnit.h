@@ -36,6 +36,16 @@ inline float decodePrecision(uint32_t raw, XTileMC::ComputeMode mode) {
 }
 class MultiPrecisionComputeUnit {
 public:
+    // Hybrid operands have already been decoded from binary16 into TU storage.
+    template<class A, class B>
+    static float dotTwoLanes(A a, B b, size_t k, float seed) {
+        float even = seed, odd = 0.0f;
+        for (size_t i = 0; i < k; i += 2) {
+            even = add(even, multiply(a(i), b(i)));
+            if (i + 1 < k) odd = add(odd, multiply(a(i + 1), b(i + 1)));
+        }
+        return add(even, odd);
+    }
     uint32_t dot(XTileMC::ComputeMode mode, const uint32_t* a, const uint32_t* b,
                  size_t k, uint32_t seed = 0) const {
         return reduce(mode, [a](size_t i) { return a[i]; },
@@ -71,13 +81,11 @@ private:
             }
             return acc;
         }
-        float acc0 = floatFromBits(seed), acc1 = 0.0f;
+        float acc0 = floatFromBits(seed);
         if (mode == M::Fp16 || mode == M::Bf16) {
-            for (size_t i=0; i<k; i+=2) {
-                acc0 = add(acc0, multiply(decodePrecision(a(i),mode), decodePrecision(b(i),mode)));
-                if (i+1 < k) acc1 = add(acc1, multiply(decodePrecision(a(i+1),mode), decodePrecision(b(i+1),mode)));
-            }
-            return floatToBits(add(acc0, acc1));
+            return floatToBits(dotTwoLanes(
+                [&](size_t i) { return decodePrecision(a(i), mode); },
+                [&](size_t i) { return decodePrecision(b(i), mode); }, k, acc0));
         }
         if (mode == M::Fp8E4M3 || mode == M::Fp8E5M2) {
             for (size_t i=0; i<k; i+=4) {

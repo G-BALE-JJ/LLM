@@ -5,6 +5,7 @@ import subprocess
 import tempfile
 import unittest
 ROOT=next(p for p in Path(__file__).resolve().parents if (p/'configure.ac').is_file())
+BUILD = os.environ.get('HYBRID_BUILD_DIRECTORY')
 class NativePackedArrayTests(unittest.TestCase):
     def test_packed_arithmetic_and_timed_callbacks(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -17,16 +18,23 @@ class NativePackedArrayTests(unittest.TestCase):
 sst.setProgramOption('timebase','1ps')
 c=sst.Component('check','llmalign.PackedArrayDriver')
 f=int(os.environ['CHECK_FUNCTIONAL'])
-c.addParams({'functional':f})
+k=int(os.environ['CHECK_ARRAY_K'])
+c.addParams({'functional':f,'array_k':k})
 a=c.setSubComponent('array',os.environ['CHECK_ARRAY_TYPE'])
-a.addParams({'verbose':0,'clock':'1GHz','numArrays':2,'arrayInputSize':64,
+a.addParams({'verbose':0,'clock':'1GHz','numArrays':2,'arrayInputSize':k,
+ 'numTileUnits':2,'tuKCapacity':k,'cusPerTileUnit':3,
  'arrayOutputSize':3,'inputOperandSize':4,'outputOperandSize':4,
  'modeledComputeCycles':19,'functionalCompute':f})
 """)
-            for array_type,f in ((t,f) for t in ('golem.MVMFloatArray','golem.TileUnitArray') for f in (1,0)):
+            variants = [('golem.TileUnitArray', k) for k in (64, 128)]
+            if BUILD is None:
+                variants.append(('golem.MVMFloatArray', 64))
+            libraries = BUILD or str(ROOT/'install/lib/sst-elements-library')
+            for (array_type, k), f in ((v,f) for v in variants for f in (1,0)):
                 result=subprocess.run(['/local/sstcore/bin/sst','--no-env-config',
-                    '--lib-path='+str(p)+':'+str(ROOT/'install/lib/sst-elements-library'),
-                    str(config)],env=dict(os.environ,CHECK_FUNCTIONAL=str(f),CHECK_ARRAY_TYPE=array_type),
+                    '--lib-path='+str(p)+':'+libraries,
+                    str(config)],env=dict(os.environ,CHECK_FUNCTIONAL=str(f),
+                                          CHECK_ARRAY_TYPE=array_type,CHECK_ARRAY_K=str(k)),
                     capture_output=True,text=True)
                 self.assertEqual(result.returncode,0,result.stdout+result.stderr)
                 self.assertIn('[PASS] native packed TU',result.stdout)

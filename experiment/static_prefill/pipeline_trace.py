@@ -1,5 +1,5 @@
 """Attribute L1 steady-state intervals and LM output waits to measured events."""
-from bisect import bisect_left, bisect_right
+from bisect import bisect_left
 from collections import Counter, defaultdict
 from pathlib import Path
 import argparse
@@ -9,6 +9,8 @@ from audit import rows, role, table
 from campaign import read
 from graph import require
 from group_timing import read_case
+from metrics import projection_trace_mode, tu_timing, validate_tu_interval
+from sst_log import open_sst_log
 from tu_analysis import MAC
 
 FIELDS = re.compile(rb'(\w+)=(\d+)')
@@ -18,23 +20,39 @@ def values(line):
     return {k.decode():int(v) for k,v in FIELDS.findall(line)}
 
 
+def native_projection(path, first, group_size):
+    config = read(path / 'manifest.json')['config']
+    tpc = read(path / 'performance.json')['ticks_per_cycle']
+    mode = projection_trace_mode(config)
+    native = defaultdict(list)
+    with open_sst_log(path, binary=True) as stream:
+        for line in stream:
+            if not line.startswith(b'[RESOURCE_INTERVAL] domain=array resource=compute '):
+                continue
+            worker, start, done, count = map(int, MAC.search(line).groups())
+            if count != group_size or start < first*tpc:
+                continue
+            fields = dict(re.findall(r'(\w+)=([^\s]+)', line.decode()))
+            if fields.get('compute_mode', mode) != mode:
+                continue
+            require(start % tpc == 0 and done % tpc == 0, 'Invalid native Projection ticks')
+            validate_tu_interval(fields, config, tpc)
+            native[worker].append((start//tpc, done//tpc))
+    for seq in native.values():
+        seq.sort()
+    return native
+
+
 def logits(path, tasks, storage, trace):
     """Split LM into exact non-overlapping per-worker portions, not booked as TTFT savings."""
     jobs = [i for i,t in enumerate(tasks) if t[31] and storage.name(t[6]) == 'prefill.logits']
     writers = defaultdict(list)
     first = min(trace[i]['worker_start_cycle'] for i in jobs)
-    for row in rows(path / 'trace.csv.hbm_writes.csv'):
-        writers[int(row['task'])].append(row)
-    native = defaultdict(list)
-    with (path / 'sst.log').open('rb') as stream:
-        for line in stream:
-            if line.startswith(b'[RESOURCE_INTERVAL] domain=array resource=compute ') and b' client=1 ' in line:
-                w, a, b, n = map(int, MAC.search(line).groups())
-                if a >= first*1000:
-                    require(a % 1000 == 0 and b-a == 64000, 'Nonstandard LM MAC')
-                    native[w].append(a//1000)
-    for seq in native.values():
-        seq.sort()
+    write_trace = path / 'trace.csv.hbm_writes.csv'
+    if write_trace.exists():
+        for row in rows(write_trace):
+            writers[int(row['task'])].append(row)
+    native = native_projection(path, first, 1)
     data = []
     previous = {}
     indices = Counter()
@@ -46,8 +64,11 @@ def logits(path, tasks, storage, trace):
                 'Expected packed streaming LM GEMV')
         begin, end = r['worker_start_cycle'], r['worker_end_cycle']
         seq = native[w]
-        times = seq[bisect_left(seq, begin):bisect_right(seq, end-64)]
+        intervals = seq[bisect_left(seq, (begin,)):bisect_left(seq, (end,))]
+        times = [start for start, _ in intervals]
+        last_done = intervals[-1][1] if intervals else None
         require(len(times) == tiles*t[9]//64, f'Wrong LM MAC count {i}')
+        require(last_done <= end, 'LM worker completed before its last MAC')
         # Some shapes retain the argmax owner's logits locally.
         write = writers[i]
         issue = None
@@ -55,7 +76,7 @@ def logits(path, tasks, storage, trace):
             require(len(write) == 1 and int(write[0]['bytes']) == 2*t[8]
                     and int(write[0]['address']) == t[6], 'Unexpected output write')
             issue = int(write[0]['cycle'])
-            require(times[-1]+64 <= issue <= end, 'Invalid write interval')
+            require(last_done <= issue <= end, 'Invalid write interval')
         prior = previous.get(w)
         if prior is not None:
             require(prior <= r['dispatch_cycle'], 'LM waves overlap on same TE')
@@ -63,11 +84,11 @@ def logits(path, tasks, storage, trace):
         data.append(dict(case=path.name, task=i, worker=w, wave=indices[w], tiles=tiles,
             output=t[6], weight=t[5], bytes=2*t[8], launches=len(times),
             dispatch=r['dispatch_cycle'], worker_start=begin, first_mac=times[0],
-            last_mac_done=times[-1]+64, write_request=issue, worker_end=end,
-            retire=r['retire_cycle'], pre_mac=times[0]-begin, mac_span=times[-1]+64-times[0],
+            last_mac_done=last_done, write_request=issue, worker_end=end,
+            retire=r['retire_cycle'], pre_mac=times[0]-begin, mac_span=last_done-times[0],
             max_start_gap=max((b-a for a,b in zip(times,times[1:])), default=0),
             write_to_end=end-issue if issue is not None else None,
-            end_after_mac=end-times[-1]-64, return_cycles=r['retire_cycle']-end,
+            end_after_mac=end-last_done, return_cycles=r['retire_cycle']-end,
             after_previous=r['dispatch_cycle']-prior if prior is not None else None))
         previous[w] = r['retire_cycle']
     return data
@@ -89,7 +110,8 @@ def lm_metrics(data, perf):
         batch = [r for r in data if r['wave']==k]
         key = f'lm{k}_'
         out.update({key+'last_mac':max(r['last_mac_done'] for r in batch),
-                    key+'max_write':max((r['write_to_end'] or 0) for r in batch),
+                    key+'max_write':max((r['write_to_end'] for r in batch
+                                         if r['write_to_end'] is not None), default=None),
                     key+'first_retire':min(r['retire'] for r in batch),
                     key+'last_retire':max(r['retire'] for r in batch),
                     key+'critical_mac_span':j['mac_span'],
@@ -104,7 +126,7 @@ def ff_flow(path, tasks, storage):
     """Validate disjoint state-machine phase counts and acquisition subcounters."""
     flows, waits = {}, {}
     hbm = []
-    with (path / 'sst.log').open('rb') as stream:
+    with open_sst_log(path, binary=True) as stream:
         for line in stream:
             if line.startswith(b'[GEMM_WINDOW_FLOW]'):
                 v = values(line)
@@ -139,50 +161,55 @@ def ff_flow(path, tasks, storage):
 
 
 def down(path):
-    """Find native split-group launches for *every* K tile, including changes of N."""
+    """Find native split-group launches for every K tile of on-chip peer Down."""
     tasks, storage, trace = read_case(path)
     jobs = {i:t for i,t in enumerate(tasks) if t[3] == 1 and role(t,storage)=='l0.down'}
+    peer = path / 'trace.csv.ltcm.csv.peer.csv'
+    if peer.exists():
+        readers = {int(r[key]) for r in rows(peer) if r['state'] == 'ltcm'
+                   for key in ('reader0', 'reader1') if r[key]}
+        require(readers <= set(jobs), 'Expected peer Down readers')
+        jobs = {i: jobs[i] for i in readers}
+    require(jobs, 'No on-chip peer Down jobs')
     earliest = min(trace[i]['worker_start_cycle'] for i in jobs)
-    macs = defaultdict(list)
+    macs = native_projection(path, earliest, 32)
+    mode = projection_trace_mode(read(path / 'manifest.json')['config'])
+    tpc = read(path / 'performance.json')['ticks_per_cycle']
+    _, full_mac_cycles = tu_timing(mode, 64)
     operands = defaultdict(list)
     ports = defaultdict(Counter)
-    with (path / 'sst.log').open('rb') as stream:
+    with open_sst_log(path, binary=True) as stream:
         for line in stream:
             if line.startswith(b'[PREFILL_DOWN_OPERANDS]'):
                 d = values(line)
                 operands[d['task']].append(d)
-            elif line.startswith(b'[RESOURCE_INTERVAL] domain=array resource=compute '):
-                w,a,b,n = map(int, MAC.search(line).groups())
-                if a >= earliest * 1000 and n == 32:
-                    require(a % 1000 == 0 and b-a == 64000, 'Down MAC duration')
-                    macs[w].append(a//1000)
             elif line.startswith(b'[PREFILL_DOWN_GM_READ]'):
                 d = values(line)
                 kind = 'b' if b' role=b ' in line else 'c'
                 wait, service = d['start_tick']-d['submit_tick'], d['done_tick']-d['start_tick']
-                require(wait >= 0 and service > 0 and wait % 1000 == service % 1000 == 0,
+                require(wait >= 0 and service > 0 and wait % tpc == service % tpc == 0,
                         'Invalid GM stamps')
-                ports[kind].update(requests=1, bytes=d['bytes'], wait=wait//1000,
-                                   service=service//1000)
+                ports[kind].update(requests=1, bytes=d['bytes'], wait=wait//tpc,
+                                   service=service//tpc)
     require(set(jobs) == set(operands), 'Missing Down trace')
     results = defaultdict(Counter)
     events = []
     for i,t in jobs.items():
         w = t[1]
         first, end = (trace[i][k+'_cycle'] for k in ('worker_start','worker_end'))
-        launches = sorted(x for x in macs[w] if first <= x < end)
+        launches = [(start, done) for start, done in macs[w] if first <= start < end]
         seq = sorted(operands[i], key=lambda d:d['launch'])
         require(len(launches) == 2*len(seq) == 2*(t[8]//64)*(t[9]//64)
                 and len({(d['nt'],d['kt']) for d in seq}) == len(seq), 'Incomplete Down')
         for j,d in enumerate(seq):
-            start, second = launches[2*j:2*j+2]
+            (start, first_done), (second, _) = launches[2*j:2*j+2]
             require(d['worker']==w and d['launch']+1 == start and second>start and
                     d['a_write'] <= d['a_read'] <= start and
                     d['b_issue'] <= d['b_write'] <= d['b_read'] <= start, 'Operand mismatch')
             if not j:
                 continue
-            prev, prev2 = launches[2*j-2:2*j]
-            close = prev2+64
+            prev, prev_first_done = launches[2*j-2]
+            _, close = launches[2*j-1]
             k = d['kt']
             if k % 32:
                 require(k == seq[j-1]['kt']+1 and d['nt']==seq[j-1]['nt'], 'Unexpected K order')
@@ -190,14 +217,19 @@ def down(path):
             else:
                 kind = 'k_switch' if k//32 != seq[j-1]['kt']//32 else 'n_switch'
                 require(d['prev_mac_done'] == close and close <= d['demand'], 'Window predecessor')
-            # For the same TU, B must wait for the previous launch +64, even if the
-            # four slots are ready. The typical measured split launch interval is
-            # 125 cycles. Charge only the exposed part of B beyond that frontier.
-            # acquireTile can see an already-ready slot in the demand cycle.
-            # A same-cycle local ACK is visible on the following tick.
-            frontier = max(prev + 125, d['demand'] + 61)
-            b_gap = max(0, d['b_read'] + 62 - frontier)
-            exposed_write = max(0, d['b_write'] + 62 - frontier)
+            if mode == 'projection_fp16':
+                # Bound B readiness after observed same-group completion, demand and A read.
+                # The residual includes subsequent programming and scheduling.
+                baseline = prev
+                frontier = max(prev_first_done, d['demand'], d['a_read'])
+                b_gap = max(0, d['b_read'] - frontier)
+                exposed_write = max(0, d['b_write'] - frontier)
+            else:
+                # Historical split-32 programming and ACK calibration.
+                baseline = prev + full_mac_cycles + 61
+                frontier = max(baseline, d['demand'] + 61)
+                b_gap = max(0, d['b_read'] + 62 - frontier)
+                exposed_write = max(0, d['b_write'] + 62 - frontier)
             other = start - frontier - b_gap
             require(other >= 0, 'Negative residual, split schedule changed')
             row = dict(task=i, worker=w, nt=d['nt'], kt=k, kind=kind,
@@ -206,9 +238,9 @@ def down(path):
                        b_before_local=exposed_write, b_local_and_queue=b_gap-exposed_write,
                        b_exposed=b_gap, residual=other, late_b=int(b_gap > 0),
                        late_a_raw=int(d['a_read']>d['demand']), b_later=int(d['b_read']>=d['a_read']),
-                       wait_after_demand=start-d['demand'], extra_before_b=frontier-prev-125,
-                       simultaneous=int(second < start+64), write_a_slack=d['demand']-d['a_write'])
-            require(row['start_interval'] == 125 + row['extra_before_b'] + b_gap + other,
+                       wait_after_demand=start-d['demand'], extra_before_b=frontier-baseline,
+                       simultaneous=int(second < first_done), write_a_slack=d['demand']-d['a_write'])
+            require(row['start_interval'] == baseline-prev + row['extra_before_b'] + b_gap + other,
                     'Unaccounted interval')
             bucket = results[kind]
             bucket.update({key:value for key,value in row.items() if key not in

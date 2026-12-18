@@ -122,8 +122,11 @@ public:
                InputReady inputReady={},bool boundaryLease=false,Admission admission={},Semantics semantics=Semantics::Projection,uint32_t finalBytes=2,
                bool mappedScratch=false,InputCaptured inputCaptured={},bool streamScratch=false,
                StageInput stageInput={},Release releaseInput={},bool consumeKWindow=false,
-               OperandTrace operandTrace={},bool privatePartialC=false,size_t reservedPrivateTiles=0) {
+               OperandTrace operandTrace={},bool privatePartialC=false,size_t reservedPrivateTiles=0,
+               uint32_t finalK=64) {
         if(finalBytes!=2&&finalBytes!=4)throw std::invalid_argument("GEMM final width");finalBytes_=finalBytes;
+        if (!finalK || finalK > 64) throw std::invalid_argument("GEMM final K");
+        finalK_ = finalK;
         semantics_=semantics;
         rows_=rows;kTiles_=kTiles;tiles_=std::move(tiles);aBase_=aScratch;bBase_=bScratch;cBase_=cScratch;
         input_=std::move(input);weight_=std::move(weight);output_=std::move(output);
@@ -660,7 +663,9 @@ private:
     void launch(){
         phase_=5;
         auto ids=groupArrays();uint32_t group=group_,rows=ids.size();remaining_[group]=rows;const uint64_t launched=cycle_;
-        if(!te_->launchGemmArrayGroupActiveBank(ids,0,(kBase_+k_ || initial_)?1:0,64,cycle_,
+        const uint32_t activeK = semantics_ == Semantics::Projection && kBase_ + k_ + 1 == kTiles_
+            ? finalK_ : 64;
+        if(!te_->launchGemmArrayGroupActiveBank(ids,0,(kBase_+k_ || initial_)?1:0,activeK,cycle_,
             [this,group,rows,launched](uint32_t,uint64_t){
                 if(!--remaining_[group]){
                     groupCompute_+=(cycle_-launched)*rows;
@@ -758,6 +763,7 @@ private:
     uint64_t activeCycles_=0,waitDma_=0,waitGm_=0,waitA_=0,waitArray_=0,waitOutput_=0;
     uint64_t outputPendingCycles_=0,outputComputeOverlap_=0;
     uint32_t rows_=0,kTiles_=0,nBase_=0,kBase_=0,n_=0,k_=0,nCount_=0,kCount_=0,loadedA_=0;
+    uint32_t finalK_=64;
     uint32_t kWindow_=32,slotCount_=4,nextPrefetch_=0,groups_=1,group_=0;
     std::array<uint32_t,2> remaining_{};std::array<WeightSlot,4> slots_{};
     uint64_t cycle_=0,tag_=0,aBase_=0,bBase_=0,cBase_=0,cReadyCycle_=0,ioAddr_=0;

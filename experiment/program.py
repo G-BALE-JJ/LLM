@@ -13,7 +13,8 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/'test/attention_cluster_8qk_8pv'))
 from sfu_fp16_v5_reference import rmsnorm, silu_lut, exp_lut
-from architecture import CONTRACT, LTCM_LAYOUT
+from architecture import CONTRACT, LTCM_LAYOUT, PROJECTION_V02, PROJECTION_LEGACY, projection_tu_params
+from reference_gemm import projection_gemm, projection_gemm_simd
 from scheduling import partition_n, split_n
 from sfu_fp16_v2_reference import online_tile, fp16_gemm, float_array_gemm, half, mul, add
 
@@ -36,7 +37,8 @@ class Program:
     def __init__(self, managers=1, prompt=17, decode=2, layers=1, heads=4, kv_heads=2,
                  dim=64, intermediate=256, vocab=128, capacity=None, seed=11,decode_mapping='serial_n',
                  prefill_mapping='adaptive_2d',decode_tu_limit=64,hbm_node_mib=128,optimized_dataflow=False,
-                 gemv_pipeline=False,prefill_single_row_n=False,gemv_coalesce=False,packed_weights=False,retain_prefill_input=False,prefill_n_split=False,exact_dependencies=False):
+                 gemv_pipeline=False,prefill_single_row_n=False,gemv_coalesce=False,packed_weights=False,retain_prefill_input=False,prefill_n_split=False,exact_dependencies=False,
+                 projection_contract=PROJECTION_V02):
         if gemv_coalesce and not gemv_pipeline:raise ValueError('gemv_coalesce requires gemv_pipeline')
         if not 1 <= decode_tu_limit <= 64:raise ValueError('decode_tu_limit must be 1..64')
         if hbm_node_mib not in (128,256,512,1024,2048):raise ValueError('unsupported HBM node capacity')
@@ -56,11 +58,17 @@ class Program:
                            memory_backend='bounded_interface_not_noc_or_ramulator',
                            architecture=CONTRACT,ltcm=LTCM_LAYOUT,attention_contract='hybrid-online-tile64-fp16-v5',
                            sfu_precision='fp16', sfu_nonlinear='lut', norm_reduction='tree')
-        self.projection_reference=fp16_gemm
-        if os.environ.get('HYBRID_REFERENCE_BACKEND','numpy')=='simd':
-            from reference_gemm import fp16_gemm as simd_gemm
-            self.projection_reference=simd_gemm
-        self.config['reference_backend']=os.environ.get('HYBRID_REFERENCE_BACKEND','numpy')
+        self.config['projection_contract'] = projection_contract
+        projection_tu_params(self.config)
+        backend = os.environ.get('HYBRID_REFERENCE_BACKEND', 'numpy')
+        if projection_contract == PROJECTION_LEGACY:
+            self.projection_reference = fp16_gemm
+            if backend == 'simd':
+                from reference_gemm import fp16_gemm as legacy_simd
+                self.projection_reference = legacy_simd
+        else:
+            self.projection_reference = projection_gemm_simd if backend == 'simd' else projection_gemm
+        self.config['reference_backend'] = backend
         self.step=0; self.sticky=None; self.workers=managers*4; self.mode=0; self.wave=0; self.tasks=[]; self.names={}
         self.initial=bytearray(4096); self.golden=bytearray(4096);self.checks=[];self.rng=np.random.default_rng(seed)
         self.cache_records=[];self.caches=[];self.phase_tokens=[];self.attention_assignment=[];self.attention_segments=[]

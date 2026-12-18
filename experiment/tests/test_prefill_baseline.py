@@ -14,6 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import prefill_experiment
 import prefill_optimized
+from architecture import PREFILL_PROJECTION_CONFIG, projection_tu_params
 
 
 RETIRED_OPTIONS = ('--pool-dma-landings', '--group-resident-tiles', '--down-prefetch',
@@ -29,7 +30,8 @@ class PrefillBaselineTests(unittest.TestCase):
             with self.subTest(decode=decode), tempfile.TemporaryDirectory() as temp:
                 source, output = Path(temp), Path(temp) / 'run'
                 (source / 'manifest.json').write_text(json.dumps(
-                    {'config': {'prompt': 1024, 'decode': decode, 'layers': 2 if decode else 1}}))
+                    {'config': {'prompt': 1024, 'decode': decode, 'layers': 2 if decode else 1,
+                                'projection_contract': 'tilemc-v02-fp16'}}))
                 program = SimpleNamespace(config=dict.fromkeys(RETIRED_KEYS, True))
 
                 def finish(_program, path, **_kwargs):
@@ -54,6 +56,25 @@ class PrefillBaselineTests(unittest.TestCase):
                                  'ltcm_prefill_coalesce_resident_io'):
                         self.assertTrue(program.config[name])
                 self.assertFalse(program.config.keys() & set(RETIRED_KEYS))
+                self.assertEqual(program.config['projection_timing'],
+                                 PREFILL_PROJECTION_CONFIG['projection_timing'])
+
+    def test_baseline_uses_v02_and_old_manifests_keep_their_oracle(self):
+        self.assertEqual(projection_tu_params(PREFILL_PROJECTION_CONFIG),
+                         dict(projectionFp32=1, projectionV02Timing=1))
+        self.assertEqual(projection_tu_params(dict(PREFILL_PROJECTION_CONFIG, projection_timing='legacy')),
+                         dict(projectionFp32=1, projectionV02Timing=0))
+        self.assertEqual(projection_tu_params({}),
+                         dict(projectionFp32=0, projectionV02Timing=0))
+
+    def test_new_projection_rejects_an_unversioned_oracle(self):
+        with tempfile.TemporaryDirectory() as temp:
+            source = Path(temp)
+            (source / 'manifest.json').write_text(json.dumps(
+                {'config': {'prompt': 512, 'decode': 0, 'layers': 1}}))
+            with contextlib.redirect_stderr(io.StringIO()) as error, self.assertRaises(SystemExit):
+                prefill_optimized.main(['--source', str(source), '--out', str(source / 'run')])
+            self.assertIn('Projection oracle uses legacy-fp16', error.getvalue())
 
     def test_public_entry_excludes_policy_switches(self):
         with contextlib.redirect_stdout(io.StringIO()) as output, self.assertRaises(SystemExit):

@@ -37,4 +37,25 @@ class TUUtilizationTests(unittest.TestCase):
             (p/'sst.log').write_text((p/'sst.log').read_text().splitlines()[0])
             with self.assertRaises(AssertionError):summarize_tu_utilization(p)
 
+    def test_projection_timing_uses_active_k_and_packet_count(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d)
+            self.fixture(p)
+            (p/'manifest.json').write_text(json.dumps(
+                {'config': {'workers': 1, 'projection_contract': 'tilemc-v02-fp16'}}))
+            tasks = bytearray((p/'program.bin').read_bytes())
+            struct.pack_into('<Q', tasks, 32 + 320 + 9*8, 3)
+            (p/'program.bin').write_bytes(tasks)
+            lines = [
+                '[RESOURCE_INTERVAL] domain=array resource=compute core=0 start_tick=10000 '
+                'done_tick=46000 client=2 ok=1 compute_mode=projection_fp16 active_k=64 packets=32',
+                '[RESOURCE_INTERVAL] domain=array resource=compute core=0 start_tick=80000 '
+                'done_tick=86000 client=1 ok=1 compute_mode=projection_fp16 active_k=3 packets=2',
+            ]
+            (p/'sst.log').write_text('\n'.join(lines))
+            self.assertEqual(summarize_tu_utilization(p)['phases']['end_to_end']['tu_busy_cycles'], 78)
+            (p/'sst.log').write_text('\n'.join(lines).replace('packets=2', 'packets=3'))
+            with self.assertRaisesRegex(AssertionError, 'native TU timing'):
+                summarize_tu_utilization(p)
+
 if __name__=='__main__':unittest.main()

@@ -3,9 +3,11 @@ import csv
 import json
 import re
 import struct
-from collections import defaultdict
+from collections import Counter, defaultdict
+from functools import lru_cache
 from pathlib import Path
 
+from architecture import projection_tu_params
 from sst_log import open_sst_log
 
 
@@ -119,6 +121,49 @@ def write_metrics(path):
     return result
 
 
+@lru_cache(maxsize=1)
+def fp16_pe_timing():
+    timing = Path(__file__).resolve().parents[1] / 'src/sst/elements/golem/computeunit/peTiming.def'
+    return tuple(map(int, re.search(r'TILEMC_PE_TIMING\(Fp16, fp16, (\d+), (\d+), (\d+)\)',
+                                    timing.read_text()).groups()))
+
+
+def projection_trace_mode(config):
+    params = projection_tu_params(config)
+    if params['projectionV02Timing']:
+        return 'projection_fp16'
+    return 'projection_fp16_legacy_timing' if params['projectionFp32'] else 'projection_legacy'
+
+
+def tu_timing(mode, k):
+    """Expected packet count and completion cycles for Hybrid TU traces."""
+    if mode in ('legacy', 'projection_legacy'):
+        return 0, 64 if mode == 'projection_legacy' else k
+    if mode in ('projection_fp16', 'projection_fp16_legacy_timing'):
+        packets = (k + 1) // 2
+        ii, latency, _ = fp16_pe_timing()
+        cycles = (packets - 1) * ii + latency if mode == 'projection_fp16' else 64
+        return packets, cycles
+    raise AssertionError(f'Unexpected Hybrid TU mode {mode}')
+
+
+def validate_tu_interval(fields, config, ticks_per_cycle):
+    a,b = (int(fields[k]) for k in ('start_tick', 'done_tick'))
+    mode = fields.get('compute_mode')
+    expected_mode = projection_trace_mode(config)
+    if mode is None:
+        if expected_mode != 'projection_legacy' or b-a != 64*ticks_per_cycle:
+            raise AssertionError('Unexpected historical TU timing')
+        return 'historical', 64, 0, 64
+    k = int(fields['active_k'])
+    if not 0 < k <= 64 or mode not in ('legacy', expected_mode):
+        raise AssertionError(f'Unexpected TU mode or active K {mode}/{k}')
+    packets, cycles = tu_timing(mode, k)
+    if int(fields['packets']) != packets or b-a != cycles*ticks_per_cycle:
+        raise AssertionError(f'Unexpected native TU timing for {mode}/K{k}')
+    return mode, k, packets, cycles
+
+
 def summarize_tu_utilization(path):
     """Measure TU occupancy from native compute intervals over each phase."""
     # The client field counts simultaneously launched TUs in array records.
@@ -127,6 +172,8 @@ def summarize_tu_utilization(path):
     performance=json.loads((path/'performance.json').read_text())
     workers=config['workers'];total_tus=workers*64;tpc=performance['ticks_per_cycle']
     intervals=[]
+    observed=Counter()
+    timing_rows=Counter()
     with open_sst_log(path) as log:
         for line in log:
             if '[RESOURCE_INTERVAL]' not in line:continue
@@ -135,15 +182,33 @@ def summarize_tu_utilization(path):
             a,b,n,core=(int(f[k]) for k in ('start_tick','done_tick','client','core'))
             if not 0<=core<workers or not 0<n<=64 or b<=a or f['ok']!='1':
                 raise AssertionError('Invalid native TU interval')
+            mode, k, packets, cycles = validate_tu_interval(f, config, tpc)
+            observed[mode, k] += n
+            timing_rows[mode, k, packets, cycles] += n
             intervals.append((a,b,n,core))
     if not intervals:raise AssertionError('Missing native TU compute tracing')
     # Check trace completeness against every GEMM task, including valid M rows.
-    image=(path/'program.bin').read_bytes();h=struct.unpack_from('<4Q',image)
-    expected=sum(t[7]*((t[8]+63)//64)*((t[9]+63)//64)
-                 for i in range(h[2])
-                 for t in [struct.unpack_from('<40Q',image,32+h[3]+i*320)] if t[3]==1)
+    counts = Counter()
+    projection_mode = projection_trace_mode(config)
+    with (path/'program.bin').open('rb') as image:
+        header = struct.unpack('<4Q', image.read(32))
+        image.seek(32+header[3])
+        for _ in range(header[2]):
+            t = struct.unpack('<40Q', image.read(320))
+            if t[3] != 1:
+                continue
+            full, tail = divmod(t[9], 64)
+            mode = 'legacy' if t[16] else projection_mode
+            launches = t[7] * ((t[8]+63)//64)
+            if full:
+                counts[mode, 64] += full * launches
+            if tail:
+                k = 64 if mode in ('legacy', 'projection_legacy') else tail
+                counts[mode, k] += launches
+    expected = sum(counts.values())
     assert sum(n for _,_,n,_ in intervals)==expected,'Missing/duplicate TU launches'
-    assert all(b-a==64*tpc for a,b,_,_ in intervals),'Unexpected native TU timing'
+    if observed != Counter({('historical', 64): expected}) and observed != counts:
+        raise AssertionError(f'TU launch mode/K counts differ: {observed} != {counts}')
 
     def region(start,end):
         lo,hi=start*tpc,end*tpc
@@ -175,6 +240,8 @@ def summarize_tu_utilization(path):
     result=dict(definition='sum actual TU compute busy cycles / (phase cycles * workers * 64 TU)',
                 source='native TileUnitArrayModel traceMacBegin/traceMacDone; start_tick/done_tick and group count client',
                 ticks_per_cycle=tpc,complete_tu_launches=expected,
+                native_timing=[dict(mode=mode, active_k=k, packets=packets, completion_cycles=cycles,
+                                    launches=n) for (mode,k,packets,cycles),n in sorted(timing_rows.items())],
                 limitation='Measures modeled TU compute occupancy, not worker service time or CU useful-MAC utilization; excludes weight programming, memory waiting, SFU and DMA from numerator',
                 phases={name:region(performance[name]['start_cycle'],performance[name]['end_cycle']) for name in phases})
     result['phases']['end_to_end']=region(performance['request_start_cycle'],performance['request_end_cycle'])

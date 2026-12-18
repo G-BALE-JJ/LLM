@@ -151,3 +151,19 @@ PREFILL_SELECTED_CONFIG = {
     'ltcm_down_b_read_order': True,
     'ltcm_down_private_c': True,
 }
+PROJECTION_V02 = 'tilemc-v02-fp16'
+PROJECTION_LEGACY = 'legacy-fp16'
+PREFILL_PROJECTION_CONFIG = dict(projection_contract=PROJECTION_V02, projection_timing='tilemc-v02')
+
+
+def projection_tu_params(config):
+    # Unversioned replay manifests contain the historical FP16 oracle.
+    contract = config.get('projection_contract', PROJECTION_LEGACY)
+    default_timing = PREFILL_PROJECTION_CONFIG['projection_timing'] if contract == PROJECTION_V02 else 'legacy'
+    timing = config.get('projection_timing', default_timing)
+    if (contract not in (PROJECTION_V02, PROJECTION_LEGACY)
+            or timing not in ('tilemc-v02', 'legacy')
+            or (contract == PROJECTION_LEGACY and timing != 'legacy')):
+        raise ValueError(f'Unsupported Projection contract/timing {contract}/{timing}')
+    return dict(projectionFp32=int(contract == PROJECTION_V02),
+                projectionV02Timing=int(timing == 'tilemc-v02'))

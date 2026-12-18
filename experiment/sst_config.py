@@ -4,7 +4,7 @@ import sst
 import sys
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parent))
-from architecture import TE_PARAMS, SFU_PARAMS
+from architecture import TE_PARAMS, SFU_PARAMS, projection_tu_params
 sst.setProgramOption('timebase', '1ps')
 c = sst.Component('request0', 'hybrid.Driver')
 count = int(os.environ['HYBRID_MANAGERS'])
@@ -16,7 +16,8 @@ for worker in range(count * 4):
     a = c.setSubComponent('tile_unit', 'golem.TileUnitArray', worker)
     a.addParams({'verbose': 0, 'core_id': worker, 'clock': '1GHz', 'numTileUnits': 64,
                  'cusPerTileUnit': 64, 'matrixBroadcastMaxFanout': 64, 'tuKCapacity': 64, 'inputOperandSize': 4,
-                 'outputOperandSize': 4, 'modeledComputeCycles': 64, 'functionalCompute': 1})
+                 'outputOperandSize': 4, 'modeledComputeCycles': 64, 'functionalCompute': 1,
+                 **projection_tu_params(config)})
     t = c.setSubComponent('tile_engine', 'golem.TileEngineLocal', worker)
     t.addParams({'verbose': 0, 'dtype_is_float': 1, 'output_mode': 'fusion'})
     t.addParams(TE_PARAMS)

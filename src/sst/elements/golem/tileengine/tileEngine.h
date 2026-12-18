@@ -1483,10 +1483,6 @@ public:
                 return false;
             }
         }
-        if (spec && !array_->configurePrecision(*spec,header.block_k)) return false;
-        precisionEnabled_ = spec != nullptr;
-        if (spec) precision_ = *spec;
-        else if (array_) array_->useLegacyPrecision();
         if (placement) {
             const uint32_t mt=header.block_m?header.m/header.block_m:0;
             const uint32_t nt=header.block_n?header.n/header.block_n:0;
@@ -1587,6 +1583,10 @@ public:
                     configuredHeader.local_vec_ping_gm_addr);
             }
         }
+        if (spec && !array_->configurePrecision(*spec,header.block_k)) return false;
+        precisionEnabled_ = spec != nullptr;
+        if (spec) precision_ = *spec;
+        else if (array_) array_->useLegacyPrecision();
         header_ = configuredHeader;
         ropePayloadPending_ = false;
         ropeMatCache_.clear();
@@ -1956,6 +1956,9 @@ public:
                 std::memcpy(one.data(), &val, sizeof(uint64_t));
                 globalMem_->wr_to_globalmem(header_.finished_mailbox_addr, one.size(), one);
             }
+            // The descriptor owns the raw precision context through its last
+            // writeback. Hybrid proxy commands use the per-TU operand context.
+            if (precisionEnabled_) array_->useLegacyPrecision();
             busy_ = false;
             if (usesAttentionPvPanels() && !attentionPvVectorResidentHit_) {
                 commitAttentionPvVectorCache();
@@ -4200,15 +4203,13 @@ private:
     }
 
     bool loadActiveMicroTileToArrays() {
-        // Readiness and DMA still execute; only value decoding is omitted.
-        if (!array_->requiresNumericalData()) return true;
         if (precisionEnabled_) {
             const uint32_t base = activeMicroKStep_ * current_.array_input_size;
             if (base >= header_.block_k) return false;
             const uint32_t k = std::min(current_.array_input_size, header_.block_k-base);
             if (!array_->configurePrecision(precision_, k)) return false;
-            // Timing depends on active K and precision, not operand values.
-            // DMA readiness, payload transfers and MV events remain unchanged.
+            // Timing is configured even when decoding operand values is skipped.
+            if (!array_->requiresNumericalData()) return true;
             const auto mode = static_cast<XTileMC::ComputeMode>(precision_.compute_mode);
             for (uint32_t tu=0; tu<current_.block_n; ++tu) {
                 for (uint32_t row=0; row<current_.array_output_size; ++row)
@@ -4222,6 +4223,7 @@ private:
             return true;
         }
 
+        if (!array_->requiresNumericalData()) return true;
         const uint32_t kBase = activeMicroKStep_ * current_.array_input_size;
         if (kBase >= header_.block_k) {
             return false;

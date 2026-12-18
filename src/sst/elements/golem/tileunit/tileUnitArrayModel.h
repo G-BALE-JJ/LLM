@@ -25,6 +25,8 @@
 #include <algorithm>
 #include <array>
 #include <cstring>
+#include <map>
+#include <tuple>
 #include <type_traits>
 #include <filesystem>
 #include <fstream>
@@ -69,6 +71,10 @@ public:
         }
 
         functionalCompute = params.find<int>("functionalCompute", 1) != 0;
+        projectionFp32 = params.find<int>("projectionFp32", 1) != 0;
+        projectionV02Timing = params.find<int>("projectionV02Timing", 1) != 0;
+        if (projectionV02Timing && !projectionFp32)
+            throw std::invalid_argument("TileMC v0.2 Projection timing requires FP32 partial C");
         timingNumericalFastPath = params.find<int>("timingNumericalFastPath", 1) != 0;
         attentionClusterQkArrays = params.find<uint32_t>(
             "attention_cluster_qk_arrays", 16);
@@ -116,7 +122,10 @@ public:
         activeK = k;
         return true;
     }
-    void useLegacyPrecision() override { precisionEnabled = false; }
+    void useLegacyPrecision() override {
+        precisionEnabled = false;
+        std::fill(projectionFp16Context.begin(), projectionFp16Context.end(), false);
+    }
     void setMatrixBits(uint32_t tu, uint32_t idx, uint32_t bits) override {
         if (!requiresNumericalData()) return;
         const uint32_t row = idx/inputArraySize, col = idx%inputArraySize;
@@ -139,7 +148,7 @@ public:
         activeInputColumns[operandIndex(arrayID, operandBank)] =
             precisionEnabled ? activeK : inputArraySize;
         SimTime_t latency = getArrayLatency(arrayID);   // 得到阵列延迟，比如返回1
-        traceMacBegin(arrayID);
+        traceMacBegin(arrayID, operandBank);
         ArrayEvent* ev = new ArrayEvent(arrayID, operandBank);
         selfLink->send(latency, ev);                    // 延迟latency后将事件ev发送给自己
         //把事件通过selfLink（SST框架的本地自环连接）发送，延迟latency后会回到当前组件。
@@ -158,10 +167,14 @@ public:
             !validateActiveColumnRequest(activeColumns)) {
             return;
         }
-        activeInputColumns[operandIndex(arrayID, operandBank)] = activeColumns;
-        const SimTime_t latency = getArrayLatencyActive(arrayID, activeColumns);
-        recordActiveKLaunch(activeColumns, latency);
-        traceMacBegin(arrayID);
+        const auto context = operandIndex(arrayID, operandBank);
+        const uint32_t k = !precisionEnabled && projectionFp16Context[context] && !projectionFp32
+            ? inputArraySize : activeColumns;
+        activeInputColumns[context] = k;
+        const SimTime_t latency = activeLatency(arrayID, operandBank, k);
+        if (k < inputArraySize)
+            recordActiveKLaunch(k, latency, activeLatency(arrayID, operandBank, inputArraySize));
+        traceMacBegin(arrayID, operandBank);
         selfLink->send(latency, new ArrayEvent(arrayID, operandBank));
     }
 
@@ -280,8 +293,6 @@ public:
             [this, arrayIDs, operandBank, matrix, tag, trafficClass,
              callback = std::move(callback)]() {
                 for (uint32_t arrayID : arrayIDs) {
-                    // Dtype of the existing projection command, not a new
-                    // operand bank or compute resource. Attention remains FP32.
                     projectionFp16Context[operandIndex(arrayID, operandBank)] =
                         trafficClass == AttentionClusterTrafficClass::ProjectionWeights;
                     auto& target = matrixData[operandIndex(arrayID, operandBank)];
@@ -750,31 +761,13 @@ public:
         }
         out.verbose(CALL_INFO, 2, 0, "\n\n");
 
-#if defined(__x86_64__) && defined(__GNUC__)
-        if constexpr(std::is_same<T,float>::value){
-            if(projectionFp16Context[context] && outputArraySize%8==0 && hostProjectionEnabled()){
-                std::vector<float> dots(outputArraySize);
-                hostProjectionDots(matrix.data(),inputVector.data(),dots.data(),outputArraySize,inputArraySize,activeColumns);
-                for(uint32_t row=0;row<outputArraySize;++row){
-                    GolemFp16 value(dots[row]);
-                    if(accumulateMode)value+=GolemFp16(static_cast<float>(outputVector[row]));
-                    outputVector[row]=static_cast<float>(value);
-                }
-                if(dumpEnabled)dumpMvmSnapshot(arrayID,inputVector,matrix,outputVector);
-                return;
-            }
+        if (projectionFp16Context[context]) {
+            computeProjection(arrayID, matrix, inputVector, outputVector, activeColumns, accumulateMode);
+            if (dumpEnabled) dumpMvmSnapshot(arrayID, inputVector, matrix, outputVector);
+            return;
         }
-#endif
         // Perform matrix-vector multiplication
         for (uint32_t row = 0; row < outputArraySize; row++) {
-            if (projectionFp16Context[context]) {
-                GolemFp16 dot = tileUnits[arrayID].projectionDot(row,
-                    matrix.data()+row*inputArraySize,inputVector.data(),activeColumns);
-                if (accumulateMode)
-                    dot += GolemFp16(static_cast<float>(outputVector[row]));
-                outputVector[row] = static_cast<T>(static_cast<float>(dot));
-                continue;
-            }
             T dot = tileUnits[arrayID].dot(row,matrix.data()+row*inputArraySize,
                                            inputVector.data(),activeColumns);
             for (uint32_t col=0;col<activeColumns;++col)
@@ -796,19 +789,14 @@ public:
     }
     //这个函数是为了返回阵列的延迟时间，通常在模拟中用来表示阵列进行计算所需的时间。在这段代码中，延迟被硬编码为 1。
     virtual SimTime_t getArrayLatency(uint32_t arrayID) override {
-        (void)arrayID;
         if (precisionEnabled)
-            return peTiming(mode).completionCycles((activeK+XTileMC::lanesPerBeat(mode)-1)/XTileMC::lanesPerBeat(mode));
-        return modeledComputeCycles;
+            return peTiming(mode).completionCycles(packetCount(mode, activeK));
+        return activeLatency(arrayID, 0, inputArraySize);
     }
     virtual SimTime_t getArrayLatencyActive(
             uint32_t arrayID, uint32_t activeColumns) override {
-        (void)arrayID;
         if (!validateActiveColumnRequest(activeColumns)) return 0;
-        if (precisionEnabled)
-            return peTiming(mode).completionCycles((activeColumns+XTileMC::lanesPerBeat(mode)-1)/XTileMC::lanesPerBeat(mode));
-        if (activeColumns == inputArraySize) return modeledComputeCycles;
-        return modeledActiveComputeCycles(activeColumns);
+        return activeLatency(arrayID, 0, activeColumns);
     }
 
     virtual bool supportsActiveColumns() const override { return true; }
@@ -855,32 +843,115 @@ public:
     }
 
 protected:
+    static uint32_t packetCount(XTileMC::ComputeMode mode, uint32_t k) {
+        const auto lanes = XTileMC::lanesPerBeat(mode);
+        return (k + lanes - 1) / lanes;
+    }
+
+    SimTime_t activeLatency(uint32_t arrayID, uint32_t operandBank, uint32_t k) const {
+        if (precisionEnabled) return peTiming(mode).completionCycles(packetCount(mode, k));
+        if (projectionFp16Context[operandIndex(arrayID, operandBank)]) {
+            if (projectionV02Timing) {
+                const auto fp16 = XTileMC::ComputeMode::Fp16;
+                return peTiming(fp16).completionCycles(packetCount(fp16, k));
+            }
+            return modeledComputeCycles;
+        }
+        return k == inputArraySize ? modeledComputeCycles : modeledActiveComputeCycles(k);
+    }
+
+    void computeProjection(uint32_t arrayID, const std::vector<T>& matrix,
+                           const std::vector<T>& input, std::vector<T>& output,
+                           uint32_t k, bool accumulate) {
+#if defined(__x86_64__) && defined(__GNUC__)
+        if constexpr (std::is_same<T, float>::value) {
+            if (outputArraySize % 8 == 0 && hostProjectionEnabled()) {
+                if (projectionFp32) {
+                    hostProjectionTwoLane(matrix.data(), input.data(), output.data(),
+                                          outputArraySize, inputArraySize, k, accumulate);
+                    return;
+                }
+                std::vector<float> dots(outputArraySize);
+                hostProjectionDots(matrix.data(), input.data(), dots.data(),
+                                   outputArraySize, inputArraySize, k);
+                for (uint32_t row = 0; row < outputArraySize; ++row) {
+                    GolemFp16 value(dots[row]);
+                    if (accumulate) value += GolemFp16(output[row]);
+                    output[row] = static_cast<float>(value);
+                }
+                return;
+            }
+        }
+#endif
+        for (uint32_t row = 0; row < outputArraySize; ++row) {
+            const T* weights = matrix.data() + row * inputArraySize;
+            if (projectionFp32) {
+                output[row] = MultiPrecisionComputeUnit::dotTwoLanes(
+                    [weights](size_t i) { return static_cast<float>(weights[i]); },
+                    [&input](size_t i) { return static_cast<float>(input[i]); }, k,
+                    accumulate ? static_cast<float>(output[row]) : 0.0f);
+            } else {
+                auto dot = tileUnits[arrayID].projectionDot(row, weights, input.data(), k);
+                if (accumulate) dot += GolemFp16(static_cast<float>(output[row]));
+                output[row] = static_cast<float>(dot);
+            }
+        }
+    }
+
+    static constexpr int traceLegacy = -1, traceProjection = -2,
+                         traceProjectionLegacyTiming = -3, traceProjectionLegacy = -4;
+    static const char* traceModeName(int id) {
+        switch (id) {
+            case traceLegacy: return "legacy";
+            case traceProjection: return "projection_fp16";
+            case traceProjectionLegacyTiming: return "projection_fp16_legacy_timing";
+            case traceProjectionLegacy: return "projection_legacy";
+#define TILEMC_PE_TIMING(code, name, ii, latency, gap) \
+            case static_cast<int>(XTileMC::ComputeMode::code): return #name;
+#include <sst/elements/golem/computeunit/peTiming.def>
+#undef TILEMC_PE_TIMING
+        }
+        throw std::logic_error("Invalid TU trace mode");
+    }
+    using TraceMacKey = std::tuple<uint64_t, int, uint32_t>;
     struct TraceMacGroup {
-        uint64_t id = 0, start = 0, count = 0, remaining = 0;
+        uint64_t id = 0, count = 0, remaining = 0;
     };
     uint64_t traceMacSequence_ = 0;
-    std::unordered_map<uint64_t, TraceMacGroup> traceMacGroups_;
-    std::unordered_map<uint32_t, uint64_t> traceMacOwners_;
-    void traceMacBegin(uint32_t arrayID) {
+    std::map<TraceMacKey, TraceMacGroup> traceMacGroups_;
+    std::unordered_map<uint32_t, TraceMacKey> traceMacOwners_;
+    void traceMacBegin(uint32_t arrayID, uint32_t operandBank) {
         if (!resourceTraceEnabled()) return;
-        const uint64_t tick = getCurrentSimCycle();
-        auto& group = traceMacGroups_[tick];
-        if (group.id == 0) { group.id = ++traceMacSequence_; group.start = tick; }
+        const auto context = operandIndex(arrayID, operandBank);
+        int id = traceLegacy;
+        if (precisionEnabled) id = static_cast<int>(mode);
+        else if (projectionFp16Context[context])
+            id = projectionV02Timing ? traceProjection :
+                (projectionFp32 ? traceProjectionLegacyTiming : traceProjectionLegacy);
+        const TraceMacKey key{getCurrentSimCycle(), id, activeInputColumns[context]};
+        auto& group = traceMacGroups_[key];
+        if (group.id == 0) group.id = ++traceMacSequence_;
         ++group.count;
         ++group.remaining;
-        traceMacOwners_[arrayID] = tick;
+        if (!traceMacOwners_.emplace(arrayID, key).second)
+            throw std::logic_error("Overlapping native launches on one TU");
     }
     void traceMacDone(uint32_t arrayID) {
         if (!resourceTraceEnabled()) return;
         const auto owner = traceMacOwners_.find(arrayID);
         if (owner == traceMacOwners_.end()) return;
-        const uint64_t key = owner->second;
+        const auto key = owner->second;
         traceMacOwners_.erase(owner);
         auto& group = traceMacGroups_.at(key);
         if (--group.remaining == 0) {
+            const auto [start, id, k] = key;
+            uint32_t packets = 0;
+            if (id >= 0) packets = packetCount(static_cast<XTileMC::ComputeMode>(id), k);
+            else if (id == traceProjection || id == traceProjectionLegacyTiming)
+                packets = packetCount(XTileMC::ComputeMode::Fp16, k);
             traceResourceInterval("array", "compute", coreId, group.id, 0, 0,
-                group.start, group.start, getCurrentSimCycle(), getCurrentSimCycle(),
-                0, 0, 0, group.count);
+                start, start, getCurrentSimCycle(), getCurrentSimCycle(),
+                0, 0, 0, group.count, -1, true, traceModeName(id), k, packets);
             traceMacGroups_.erase(key);
         }
     }
@@ -892,6 +963,8 @@ protected:
     std::vector<OutputMode> outputModes;
     std::vector<uint32_t> activeInputColumns;
     std::vector<bool> projectionFp16Context;
+    bool projectionFp32;
+    bool projectionV02Timing;
     bool precisionEnabled = false;
     XTileMC::ComputeMode mode = XTileMC::ComputeMode::Fp32;
     uint32_t activeK = 0;
@@ -921,8 +994,8 @@ protected:
             uint32_t arrayID, uint32_t operandBank,
             const std::vector<double>& matrix,
             uint32_t activeColumns) {
-        if (!requiresNumericalData()) return;
         projectionFp16Context[operandIndex(arrayID, operandBank)] = false;
+        if (!requiresNumericalData()) return;
         auto& target = matrixData[operandIndex(arrayID, operandBank)];
         std::fill(target.begin(), target.end(), T());
         for (uint32_t row = 0; row < outputArraySize; ++row) {

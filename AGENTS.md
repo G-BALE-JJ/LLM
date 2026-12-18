@@ -17,6 +17,8 @@
 - 后续纯 Prefill 实验统一使用一层 Transformer（L1），覆盖基线、候选和对照。完整执行从请求开始到首 token 就绪的全图，包括最终 RMSNorm、LM head 和 token 写回。此规则取代此前纯 Prefill 的 L2 默认值。
 - TTFT 直接取单层请求的 `performance.json` 中的 `ttft_cycles`（首 token 就绪周期减请求起始周期）。不得将旧两层结果除以二或将单层结果倍乘作为实测值。
 - 复用输入前核对 `manifest.json` 的 `config.layers`。新对照使用同构建、同形状的 L1 输入。历史 L2 结果与冻结脚本仅供复现，单独标注层数，不能跨层数计算优化收益。带 Decode 的混合请求维持原设置。
+- 2026-12-18 起，标准 Projection GEMM/GEMV 基线固定为 TileMC v0.2 FP16。FP16 A/B 每包两 lane，FP32 乘积与部分和按双 lane 归约，FP32 partial-C 先加到偶 K lane，跨 K Tile 与窗口保留 FP32，模型输出在 Projection 最终写回时编码为 FP16。原生 TU 完成延迟取 `peTiming.def` 的 `ceil(active_K / 2) + 4` cycles，K64 为 36 cycles。新实验沿用该基线。旧数值和旧时序仅用于显式对照或历史回放。Hybrid QK/PV 继续沿用现有 attention 契约。
+- 比较 LLM 和基底项目时，固定精度、有效 K 与分块，在两边实际执行 GEMM，逐位比较 C，逐次比较原生 MV 启动到完成。端口、传输与调度独立记录。[基线复验](docs/PREFILL_PROJECTION_BASELINE_20261218_ZH.md)
 
 # ICCAD 论文研究主线
 

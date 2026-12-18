@@ -4653,7 +4653,8 @@ public:
     }
     finishTask(i);
    },t[31]==3,(t[31]&4)!=0,batchGemmWeights(t)?batchWeight:ParallelNGemv::WeightBatch{},
-   logitsPrefetch && t[2]==0 && (t[31]&4)?makeLogitsLookahead(i,t):ParallelNGemv::WeightLookahead{});
+   logitsPrefetch && t[2]==0 && (t[31]&4)?makeLogitsLookahead(i,t):ParallelNGemv::WeightLookahead{},
+   (t[9]-1)%64+1);
  }
  void attentionInput(uint32_t i,const Task&t,uint64_t kt,uint64_t count,Memory::Read cb){
   uint64_t a=t[4]+kt*64*t[11];
@@ -4939,7 +4940,7 @@ public:
    },{},{},0,downBReadOrder && peerDestination,std::move(inputReady),false,{},ReuseWindowGemm::Semantics(t[16]),(t[33]&1)?4:2,dynamicLtcm,
    std::move(inputCaptured),streamScratch,std::move(stageInput),std::move(releaseInput),consumeKWindow,
    std::move(operandTrace),downPrivateC && peerDestination,
-   peerDestination?peerDestination->privateCTiles:0);
+   peerDestination?peerDestination->privateCTiles:0,(t[9]-1)%64+1);
  }
  void softmax(uint32_t i,const Task&t){
   if(t[2]==0&&t[38])for(const auto& r:residentLive[i]){
