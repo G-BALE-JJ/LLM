@@ -41,9 +41,10 @@ def record_provenance(path,libraries,backend):
     (path/'provenance.json').write_text(json.dumps(dict(sha256=hashes,sst_core='/local/sstcore',
         library_paths=list(map(str,libraries)),backend=backend),indent=2)+'\n')
 
-def validate(path):
+def validate(path, *, assembled=None):
     path=Path(path);manifest=json.loads((path/'manifest.json').read_text())
-    actual=(path/'output.bin').read_bytes();expected=(path/'golden.bin').read_bytes()
+    actual=(path/'output.bin').read_bytes() if assembled is None else assembled
+    expected=(path/'golden.bin').read_bytes()
     if manifest['config'].get('optimized_dataflow') and manifest.get('dataflow',{}).get('resident_outputs'):
         from resident_evidence import overlay
         actual=overlay(path,actual)
@@ -113,6 +114,20 @@ def prepare_hbm(path,size,node_bytes=128<<20):
     finally:
         for f in files:f.close()
 
+def assemble_nodes(path, size):
+    """Interleave physical pages in RAM for validation, retaining all four raw files."""
+    import hashlib
+    image = bytearray(size)
+    view = memoryview(image)
+    for node in range(4):
+        with (path/f'hbm_out_node{node}.bin').open('rb') as stream:
+            for offset in range(node*4096, size, 16384):
+                page = view[offset:offset+4096]
+                if stream.readinto(page) != len(page):
+                    raise ValueError('Short physical HBM image')
+    return image, hashlib.sha256(image).hexdigest()
+
+
 def collect_hbm(path,size,sparse=False):
     files=[(path/f'hbm_out_node{i}.bin').open('rb') for i in range(4)]
     try:
@@ -135,7 +150,9 @@ def run(managers=1,prompt=17,decode=2,layers=1,heads=4,kv_heads=2,seed=11,out=No
     program=Program(managers=managers,prompt=prompt,decode=decode,layers=layers,heads=heads,kv_heads=kv_heads,seed=seed,**kwargs).build()
     return run_prepared(program,path,backend,sim_timeout=sim_timeout,max_cycles=max_cycles)
 
-def run_prepared(program,path,backend='real',validator=validate,sim_timeout=600,max_cycles=100000000):
+def run_prepared(program,path,backend='real',validator=validate,sim_timeout=600,max_cycles=100000000,*,nodes_only=False):
+    if nodes_only and (backend!='real' or validator is not validate or program.config.get('persistent_q_packed')):
+        raise ValueError('In-memory assembly requires standard real validation without Q postprocessing')
     wall_start=time.perf_counter()
     path=Path(path).resolve()
     program.config['ltcm']=LTCM_LAYOUT
@@ -187,7 +204,12 @@ def run_prepared(program,path,backend='real',validator=validate,sim_timeout=600,
         sim_start=time.perf_counter()
         subprocess.run(['/local/sstcore/bin/sst','--no-env-config','--lib-path='+':'.join(map(str,libraries)),str(ROOT/'experiment'/configuration)],env=env,stdout=log,stderr=subprocess.STDOUT,check=True,timeout=sim_timeout)
         sim_end=time.perf_counter()
-    if backend=='real':
+    assembled = None
+    if nodes_only:
+        assembled, checksum = assemble_nodes(path, len(program.initial))
+        (path/'assembled.json').write_text(json.dumps(dict(size=len(assembled), sha256=checksum,
+            mapping='4 KiB round robin, before resident overlay'))+'\n')
+    elif backend=='real':
         collect_hbm(path,len(program.initial),sparse=compact_artifacts)
         if program.config.get('persistent_q_packed'):
             from persistent_policy import restore_q_image
@@ -208,7 +230,7 @@ def run_prepared(program,path,backend='real',validator=validate,sim_timeout=600,
             dict(**ticks, ticks_per_cycle=1000,
                  submit_to_wait_cycles=(ticks['wait_reply_tick'] - ticks['submit_tick']) / 1000),
             indent=2) + '\n')
-    result=validator(path)
+    result=validator(path,assembled=assembled) if nodes_only else validator(path)
     if isinstance(result, dict) and result.get('passed') is True and program.config.get('ltcm_policy'):
         from metrics import summarize_tu_utilization
         summarize_tu_utilization(path)

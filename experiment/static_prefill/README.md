@@ -4,7 +4,9 @@
 
 ## 单层实验
 
-后续纯 Prefill 使用 [tu_l1.py](tu_l1.py) 的单层图与同构建对照，见[单层配置](../../docs/PREFILL_TU_L1_20261217_ZH.md)。最新[流水与协作报告](../../docs/PREFILL_L1_PIPELINE_20261217_ZH.md)包含全部复现命令和[交互式时间线](../../docs/PREFILL_L1_TIMELINE_20261217.html)。仅分析先看 `experiment/results/l1_pipeline_20261217_01/verified.csv`。下列入口均保留已有依赖、TU 和调用端默认设置。
+当前单层 Projection 采用 v0.2。请按[复现说明](../../docs/PREFILL_V02_PIPELINE_20261218_ZH.md)使用 [v02_l1](v02_l1.py)、[v02_matrix](v02_matrix.py) 和 [v02_audit](v02_audit.py)。只读查看可以直接打开[逐组结果](../../docs/PREFILL_V02_RUNS_20261218.csv)。历史冻结图及旧构建只用于回放。
+
+12 月 17 日的纯 Prefill 使用 [tu_l1.py](tu_l1.py) 的单层图与同构建对照，见[单层配置](../../docs/PREFILL_TU_L1_20261217_ZH.md)。当时的[流水与协作报告](../../docs/PREFILL_L1_PIPELINE_20261217_ZH.md)包含全部复现命令和[交互式时间线](../../docs/PREFILL_L1_TIMELINE_20261217.html)。仅分析先看 `experiment/results/l1_pipeline_20261217_01/verified.csv`。下列入口均保留已有依赖、TU 和调用端默认设置。
 
 |目的|生成和执行|独立核验|
 |---|---|---|

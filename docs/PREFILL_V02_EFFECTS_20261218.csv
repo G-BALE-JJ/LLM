@@ -1,0 +1,13 @@
+contrast,before,after,active,wins,losses,ratio
+layout_standard,standard,page,5,5,0,0.9210421395176877
+static_standard,standard,static,7,6,1,0.9800319765017083
+static_page_standard,page,static_page,7,6,1,0.9798333248166735
+seam_standard,standard,seam,7,4,2,0.9935578349329366
+layout_direct,direct,direct_page,5,5,0,0.919539047736162
+layout_dma,dma,page_dma,5,5,0,0.9140798471011734
+dma_direct,direct,dma,7,7,0,0.9289757542219662
+dma_page,direct_page,page_dma,7,7,0,0.9234605289144351
+static_dma_page,page_dma,joint,7,4,3,1.0029526998607288
+seam_joint,joint,joint_seam,7,5,1,0.9911185838425344
+joint_control,direct,joint,7,7,0,0.851665324133661
+joint_seam_control,direct,joint_seam,7,7,0,0.8441013299631471

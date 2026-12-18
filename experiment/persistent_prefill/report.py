@@ -116,7 +116,7 @@ def quantiles(values):
                 p50=percentile(values,50),p95=percentile(values,95),p99=percentile(values,99),maximum=values[-1])
 
 
-def pressure(run, metrics):
+def pressure(run, metrics, *, partial_trace=False):
     held, active, evidence = {}, {}, []
     rejected = Counter()
     for row in rows(run/'trace.csv.admission.csv'):
@@ -148,7 +148,13 @@ def pressure(run, metrics):
             for k,f in [('pages','page'),('directory','directory'),('segments','segment')]:
                 rejected[k,'dma']+=int(r[f+'_cycles'])
     for k,f in [('pages','capacity'),('directory','directory'),('segments','segment')]:
-        assert sum(n for (reason,_),n in rejected.items() if reason==k)==metrics['allocator_'+f+'_denials']
+        missing=metrics['allocator_'+f+'_denials']-sum(n for (reason,_),n in rejected.items() if reason==k)
+        if missing:
+            # The standard non-unified path calls reserveDetailed directly for
+            # exchange/lookahead. Only report the difference, never guess a route.
+            if not partial_trace or missing < 0:
+                raise ValueError(f'Unreconciled {k} for {run}: {missing}')
+            rejected[k,'unattributed']=missing
     return evidence,[dict(case=run.name,reason=k,path=route,attempts=n)
                      for (k,route),n in sorted(rejected.items()) if n]
 

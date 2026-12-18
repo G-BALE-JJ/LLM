@@ -39,7 +39,9 @@ def remote(path, tasks):
     return out
 
 
-def fences(path, tasks, timing):
+def fences(path, tasks, timing, entries=72):
+    slot_bits=(entries-1).bit_length()
+    generation_bits=63-21-slot_bits
     local = readers(path)
     destinations = remote(path, tasks)
     observed = set()
@@ -56,7 +58,8 @@ def fences(path, tasks, timing):
             handle, w = int(r['handles']), int(r['worker'])
             require(key not in observed and last in users and tasks[key[0]][1] == w
                     and all(tasks[j][1] == w for j in users) and handle >> 63
-                    and (handle >> 21 & 127) < 72 and (handle >> 28 & ((1 << 35)-1)) > 0,
+                    and (handle >> 21 & ((1 << slot_bits)-1)) < entries
+                    and (handle >> (21+slot_bits) & ((1 << generation_bits)-1)) > 0,
                     f'Invalid local handle/owner {key}')
             require(retire(last) == max(map(retire, users)) == close, f'Premature local close {key}')
             observed.add(key)

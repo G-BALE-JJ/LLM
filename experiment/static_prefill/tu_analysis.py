@@ -9,6 +9,7 @@ from audit import analyze, rows, table, role
 from campaign import accepted, read, write, digest, SHAPES
 from graph import Storage, read_tasks, require
 from tu_l1 import settings
+from metrics import projection_trace_mode, tu_timing, validate_tu_interval
 
 MAC = re.compile(rb'core=(\d+).*?start_tick=(\d+) done_tick=(\d+).*?client=(\d+)')
 EVENT = re.compile(rb'resource=(\w+) core=(\d+) request=(\d+) tag=(\d+).*?submit_tick=(\d+) start_tick=(\d+) done_tick=(\d+) visible_tick=(\d+).*?client=(-?\d+)')
@@ -32,17 +33,21 @@ def records(path):
 
 def intervals(path):
     mode = read(path/'complete.json')['case'].split(':')[1]
-    opts = settings(mode)
+    cfg = read(path/'manifest.json')['config']
+    tpc = read(path/'performance.json')['ticks_per_cycle']
+    opts = read(path/'schedule_env.json') if (path/'schedule_env.json').exists() else settings(mode)
     wave = int(opts['GOLEM_REUSE_WINDOW_SCATTER_WAVE'])
-    ng = int(opts['GOLEM_REUSE_WINDOW_ARRAY_GROUPS'])
+    ng = int(opts.get('GOLEM_REUSE_WINDOW_ARRAY_GROUPS', '2'))
     events = defaultdict(list)
     flows = {}
     with (path/'sst.log').open('rb') as stream:
         for line in stream:
             if line.startswith(b'[RESOURCE_INTERVAL] domain=array resource=compute '):
                 w,a,b,n = map(int,MAC.search(line).groups())
-                require(b-a==64000 and a%1000==0,'MAC duration')
-                events[w].append((a//1000,n))
+                fields = dict(re.findall(r'(\w+)=([^\s]+)',line.decode()))
+                _, _, _, duration = validate_tu_interval(fields,cfg,tpc)
+                require(a%tpc==0 and b-a==duration*tpc,'MAC duration')
+                events[w].append((a//tpc,n,duration))
             elif line.startswith(b'[GEMM_WINDOW_FLOW]'):
                 d = {k.decode():int(v) for k,v in re.findall(rb'(\w+)=(\d+)',line)}
                 flows[d['epoch']] = d
@@ -61,20 +66,21 @@ def intervals(path):
             require(flow['groups']==groups, 'Group configuration mismatch')
             mac = ev[k:k+count*groups]
             k += len(mac)
-            require(len(mac)==count*groups and a<=mac[0][0] and mac[-1][0]+64<=b and
-                    [n for _,n in mac]==sizes*count, f'Unmatched compute {path} {i}')
+            require(len(mac)==count*groups and a<=mac[0][0] and mac[-1][0]+mac[-1][2]<=b and
+                    [n for _,n,_ in mac]==sizes*count, f'Unmatched compute {path} {i}')
             c = totals[name]
             c.update({k:flow[k] for k in ('wait_b_dma','wait_b_gm','wait_a','wait_output',
                                          'phase_restore','phase_drain','output_compute_overlap')})
-            c.update(tasks=1, tiles=count, busy_tu_cycles=count*t[7]*64, service=b-a)
+            c.update(tasks=1, tiles=count, busy_tu_cycles=sum(n*d for _,n,d in mac), service=b-a)
             if name not in FFN or t[7]!=64:
                 continue
             for j in range(1,count):
                 start = mac[j*groups][0]
                 prev = mac[(j-1)*groups][0]
-                gap = start-mac[j*groups-1][0]-64
+                gap = start-mac[j*groups-1][0]-mac[j*groups-1][2]
                 # For split groups group 0 may start before group 1 is done.
-                require(start-prev>=64 and (not wave or gap>=0),'Illegal same-bank overlap')
+                require(all(mac[j*groups+x][0]>=mac[(j-1)*groups+x][0]+mac[(j-1)*groups+x][2]
+                            for x in range(groups)) and (not wave or gap>=0),'Illegal same-bank overlap')
                 stride = min(32,(t[9]+63)//64)
                 window = 'within'
                 if not j%stride:
@@ -99,7 +105,13 @@ def intervals(path):
 def detail(path):
     """Match TE issue, array services and native MAC by local request and cycle."""
     jobs = records(path)
+    cfg=read(path/'manifest.json')['config'] if (path/'manifest.json').exists() else {}
+    _, duration = tu_timing(projection_trace_mode(cfg),64)
     mode = path.name.split('-')[-1].split('+')[0]
+    if (path/'schedule_env.json').exists():
+        env=read(path/'schedule_env.json')
+        mode='wave' if env.get('GOLEM_REUSE_WINDOW_SCATTER_WAVE')=='1' else (
+              'single' if env.get('GOLEM_REUSE_WINDOW_ARRAY_GROUPS')=='1' else 'split')
     groups = 1 if mode=='single' else 2
     cursors = Counter()
     counts = Counter()
@@ -156,7 +168,7 @@ def detail(path):
                 s[resource.decode()]=(start,end,tag)
             elif resource==b'array_compute':
                 launch,group=s.pop(request)
-                require(launch==start and end-start==64,'Invalid launch')
+                require(launch==start and end-start==duration,'Invalid launch')
                 s['done',group]=(end,visible)
     keys='completion before_B B_issue B_queue B_service to_A A_issue A_queue A_service to_launch launch_issue'.split()
     result=[]
