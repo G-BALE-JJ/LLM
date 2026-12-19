@@ -1,0 +1,263 @@
+{
+  "libraries": {
+    "libgolem.so": "47c16daba0e7c3da3b827e2324878092eb0979d09faa5c61a19c0e957046d75c",
+    "libhybrid.so": "50cffc9430f67ac9e43f12b1480ce8076a5ce09d3adc83739d14e71bae8cb68b",
+    "libmemHierarchy.so": "50d65d540fea162602566e069fc918bbb5c60e861fa298d0bb99e8fa2a976d68",
+    "libmerlin.so": "ecb2656e1f0d687cd508f6ab176e05fd80f419b6bfa5f3c74f5869cb7d3b9bfb",
+    "libramulator.so": "fef846559f3e83166d419aea912eb1fd3ed200fec79838ef0754cff0f6f15fc1",
+    "libreference_gemm.so": "05b3fbb6bcee531a0f0c4e6099dcf643d55f7e3037ad933b05d1eeac5313a195"
+  },
+  "matched_hashes": {
+    "assembled.json": "6e8f0dad41e5bd5b6da8614920ae396bf991d81770e7657c1901cc32775f1aaf",
+    "events.csv": "aad6aa35f60cc14a8bbbb61c39697b4ace58a1b962310d4a9fa7db9ff943764e",
+    "performance.json": "6f59040b6f5c8e2a901b80361b50e3b2b33d38f74be1cd353e4756a14cc054f2",
+    "resident_observed.bin": "9d9c96139a3b3a34e213fbaa7ba0a4451e9d3992bbf7898973f9876bd8da21d2",
+    "resolved_network.json": "3cf962cd782731e6dd456cbe8c51dd2e91d57c3e3e5f3276a737a0a170ddc312",
+    "trace.csv": "40201c587b87046a64853c594b68c7bc2f539ddc6d0bf74603f3708fd43cb0dc",
+    "trace.csv.admission.csv": "09890aff6919baa481314ac0b42a0f20cfbf6ba71f3c27fe944a83dc5f67b9a1",
+    "trace.csv.hbm_writes.csv": "9dac3f1b8606316aa7265a3cbcc170391b928035165f6e88a7ef985c9b33e158",
+    "trace.csv.ltcm.csv.peer_tiles.csv": "455872240ee52281bddf2431210f215b46ed715526ba199ed70e1a1e3f8f4077",
+    "trace.csv.tasks.csv": "95325a68849b576780fcc9212ef0100cb6bd550b777675634234667ce8a1dcc9",
+    "trace.csv.window_checks.csv": "40eb1abcd457c878e90961a1e793b8d54e686ece1f5e94e65b5b4887a10adbd4",
+    "validation.json": "11bb11e4434281108209d2670beb56600a84c1a786cfd9202ac0972271645f73"
+  },
+  "original": "/data/jjgong/LLM/experiment/results/v02_pipeline_20261218_01/runs/s1024-direct+page+dma+b4",
+  "replay_driver": "0495a9fe2f83406c39a8435e1fecd4efa664260e708266281ff61cde9ea70e02",
+  "samples": [
+    {
+      "done": 4291378,
+      "native_index": 0,
+      "start": 4291342,
+      "task": 27608,
+      "wave": 1,
+      "worker": 0
+    },
+    {
+      "done": 4413586,
+      "native_index": 512,
+      "start": 4413550,
+      "task": 27608,
+      "wave": 1,
+      "worker": 0
+    },
+    {
+      "done": 4489613,
+      "native_index": 1024,
+      "start": 4489577,
+      "task": 27608,
+      "wave": 1,
+      "worker": 0
+    },
+    {
+      "done": 4559408,
+      "native_index": 1536,
+      "start": 4559372,
+      "task": 27608,
+      "wave": 1,
+      "worker": 0
+    },
+    {
+      "done": 4626296,
+      "native_index": 2047,
+      "start": 4626260,
+      "task": 27608,
+      "wave": 1,
+      "worker": 0
+    },
+    {
+      "done": 4290807,
+      "native_index": 0,
+      "start": 4290771,
+      "task": 27621,
+      "wave": 1,
+      "worker": 13
+    },
+    {
+      "done": 4410804,
+      "native_index": 512,
+      "start": 4410768,
+      "task": 27621,
+      "wave": 1,
+      "worker": 13
+    },
+    {
+      "done": 4483439,
+      "native_index": 1024,
+      "start": 4483403,
+      "task": 27621,
+      "wave": 1,
+      "worker": 13
+    },
+    {
+      "done": 4556893,
+      "native_index": 1536,
+      "start": 4556857,
+      "task": 27621,
+      "wave": 1,
+      "worker": 13
+    },
+    {
+      "done": 4624536,
+      "native_index": 2047,
+      "start": 4624500,
+      "task": 27621,
+      "wave": 1,
+      "worker": 13
+    },
+    {
+      "done": 4626951,
+      "native_index": 0,
+      "start": 4626915,
+      "task": 27624,
+      "wave": 2,
+      "worker": 0
+    },
+    {
+      "done": 4693356,
+      "native_index": 512,
+      "start": 4693320,
+      "task": 27624,
+      "wave": 2,
+      "worker": 0
+    },
+    {
+      "done": 4761539,
+      "native_index": 1024,
+      "start": 4761503,
+      "task": 27624,
+      "wave": 2,
+      "worker": 0
+    },
+    {
+      "done": 4822378,
+      "native_index": 1536,
+      "start": 4822342,
+      "task": 27624,
+      "wave": 2,
+      "worker": 0
+    },
+    {
+      "done": 4883170,
+      "native_index": 2047,
+      "start": 4883134,
+      "task": 27624,
+      "wave": 2,
+      "worker": 0
+    },
+    {
+      "done": 4637180,
+      "native_index": 0,
+      "start": 4637144,
+      "task": 27637,
+      "wave": 2,
+      "worker": 13
+    },
+    {
+      "done": 4700312,
+      "native_index": 512,
+      "start": 4700276,
+      "task": 27637,
+      "wave": 2,
+      "worker": 13
+    },
+    {
+      "done": 4766975,
+      "native_index": 1024,
+      "start": 4766939,
+      "task": 27637,
+      "wave": 2,
+      "worker": 13
+    },
+    {
+      "done": 4829510,
+      "native_index": 1536,
+      "start": 4829474,
+      "task": 27637,
+      "wave": 2,
+      "worker": 13
+    },
+    {
+      "done": 4885644,
+      "native_index": 2047,
+      "start": 4885608,
+      "task": 27637,
+      "wave": 2,
+      "worker": 13
+    }
+  ],
+  "trace_windows": [
+    [
+      4290131,
+      4291382
+    ],
+    [
+      4410128,
+      4410808
+    ],
+    [
+      4412910,
+      4413590
+    ],
+    [
+      4482763,
+      4483443
+    ],
+    [
+      4488937,
+      4489617
+    ],
+    [
+      4556217,
+      4556897
+    ],
+    [
+      4558732,
+      4559412
+    ],
+    [
+      4623860,
+      4624540
+    ],
+    [
+      4624570,
+      4637184
+    ],
+    [
+      4692680,
+      4693360
+    ],
+    [
+      4699636,
+      4700316
+    ],
+    [
+      4760863,
+      4761543
+    ],
+    [
+      4766299,
+      4766979
+    ],
+    [
+      4821702,
+      4822382
+    ],
+    [
+      4828834,
+      4829514
+    ],
+    [
+      4882494,
+      4883174
+    ],
+    [
+      4884968,
+      4885648
+    ],
+    [
+      4885678,
+      4885819
+    ]
+  ],
+  "ttft_cycles": 4887133
+}

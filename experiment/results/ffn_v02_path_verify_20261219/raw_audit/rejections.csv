@@ -1,0 +1,8 @@
+case,reason,path,attempts
+s1024-direct+page+dma+b4,directory,outputs,2
+s1024-direct+page+dma+b5,directory,outputs,2
+s1024-direct+page+dma+b5,pages,dma,46349
+s1024-direct+page+dma+b5,pages,peer_window_c,4
+s1024-direct+page+dma+b6,directory,outputs,2
+s1024-direct+page+dma+b6,pages,dma,33256
+s1024-direct+page+dma+b6,pages,peer_window_c,4
