@@ -137,9 +137,11 @@ def balance_logits(tasks, st, cfg):
     require(cursor == cfg['vocab'], 'Incomplete LM coverage')
 
 
-def ffn_placement(graph, flags):
+def ffn_placement(graph, flags, *, keep_pairs=None):
     """Cap only same-owner A-window plans. Leave multi-reader/partial tiles unchanged."""
-    if not flags.intersection(('ffn', 'cap7', 'role', 'rolepair', 'limit', 'budget')):
+    if keep_pairs is not None:
+        require(1 <= keep_pairs <= 16 and not flags, 'Use a single, explicit Gate/Up pair budget')
+    elif not flags.intersection(('ffn', 'cap7', 'role', 'rolepair', 'limit', 'budget')):
         return set()
     omit = set()
     tasks = graph.tasks
@@ -153,7 +155,7 @@ def ffn_placement(graph, flags):
                                     or tasks[j][3] != 2 or tasks[j][16] != 6
                                     or tasks[j][7:9] != [16, 512] for j, s in pieces):
             continue
-        cap = 7 if flags.intersection(('cap7', 'limit', 'budget')) else 9
+        cap = keep_pairs if keep_pairs is not None else (7 if flags.intersection(('cap7', 'limit', 'budget')) else 9)
         for j, _ in pieces:
             p = tasks[j]
             col = (p[6] - t[4]) % p[14]

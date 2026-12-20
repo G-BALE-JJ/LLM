@@ -24,7 +24,7 @@ def check_transport(p, m, cfg):
     mapped=list(rows(p/'trace.csv.ltcm.csv.persistent.csv'))
     for data in (alloc,dma,landing,mapped):
         require(sorted(int(r['worker']) for r in data)==list(range(16)),'Worker counters')
-    require(all(r['allocations']==r['closes'] and int(r['peak_directory_entries'])<=64
+    require(all(r['allocations']==r['closes'] and int(r['peak_directory_entries'])<=cfg.get('ltcm_directory_entries', 64)
                 and int(r['peak_frames'])<=512 and r['claimed_frames_end']=='0' for r in alloc),
             'Unclosed or overcommitted LTCM')
     require(all(r['allocations']==r['releases'] for r in landing),'Landing leak')

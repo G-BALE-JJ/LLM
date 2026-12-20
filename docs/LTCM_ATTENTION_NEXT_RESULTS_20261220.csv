@@ -1,0 +1,4 @@
+headroom,ttft_cycles,attention_continuations,local_count,consumer_hbm_bytes,page_rejections,directory_rejections,segment_rejections
+8,4807388,3840,3840,0,0,0,0
+12,4807388,3840,3840,0,0,0,0
+16,4807388,3840,3840,0,0,0,0

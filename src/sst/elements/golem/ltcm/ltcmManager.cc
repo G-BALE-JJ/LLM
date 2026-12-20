@@ -9,15 +9,18 @@ LTCMPageManager::LTCMPageManager(ComponentId_t id, Params& params)
     : LTCMManager(id, params), pageBytes_(params.find<size_t>("page_bytes", pageBytes)),
       maxSegments_(params.find<unsigned>("max_segments", 8)),
       fastSingleFrame_(params.find<int>("fast_single_frame", 1) != 0),
-      rtlTiming_(params.find<bool>("rtl_timing", false)),
-      direct_(params.find<bool>("rtl_direct", false)),
-      stream_(direct_ || params.find<bool>("rtl_stream", false)),
+      rtlTiming_(params.find<bool>("rtl_timing", true)),
+      singlePageCommit_(params.find<bool>("single_page_commit", params.find<bool>("rtl_direct", false))),
+      stream_(params.find<bool>("rtl_direct", false) || params.find<bool>("rtl_stream", rtlTiming_ && !params.find<bool>("rtl_split", false) &&
+                                             !params.find<bool>("rtl_mode_fixed_interval", false))),
       split_(stream_ || params.find<bool>("rtl_split", false)),
-      interval_(split_ ? 6 : (params.find<bool>("rtl_pipeline", false) ? 8 : 1)),
+      interval_(stream_ ? 1 : (split_ ? 6 : (params.find<bool>("rtl_mode_fixed_interval", false) ? 8 : 1))),
       ports_(params.find<unsigned>("ports", 64))
 {
-    if (interval_ > 1 && !rtlTiming_)
-        throw std::invalid_argument("rtl_pipeline requires rtl_timing");
+    if (singlePageCommit_ && !split_)
+        throw std::invalid_argument("single_page_commit requires split or stream scheduling");
+    if (stagedCompletion() && !rtlTiming_)
+        throw std::invalid_argument("Staged LTCM modes require rtl_timing");
     const auto entries = params.find<size_t>("directory_entries", slots);
     const auto encoding = params.find<std::string>("length_encoding", "bytes");
     if (!maxSegments_ || maxSegments_ > 8 || !ports_ || !entries || entries > maxSlots ||
@@ -230,7 +233,7 @@ LTCMManager::ReserveResult LTCMPageManager::reserveDetailed(
     const auto& first = requests.front();
     const bool single = requestCount == 1 && mode == Progress::Check &&
                         !first.extendHandle && !first.borrow && first.bytes <= pageBytes_;
-    if (direct_ && single) cost = 2 + 6;
+    if (singlePageCommit_ && single) cost = 2 + 6;
     else if (rtlTiming_) cost += split_ ? 3 * requests.size() + 2 : requests.size() + 1;
     cost = latency(cost);
     if (single) {
@@ -437,7 +440,7 @@ size_t LTCMPageManager::pin(uint64_t handle, size_t bytes, std::array<Span, 8>& 
 uint64_t LTCMPageManager::enqueue(uint64_t& port)
 {
     // The legacy synchronous model has no staged completion ports.
-    if (interval_ == 1) return cycle_ + 1;
+    if (!stagedCompletion()) return cycle_ + 1;
     if (stream_) {
         port = std::max(port, cycle_) + 1;
         return port + 5; // Each completion port accepts one per cycle.
@@ -454,7 +457,7 @@ void LTCMPageManager::unpin(uint64_t handle)
     const auto available = enqueue(unpinPort_);
     object.retireAfter = std::max(object.retireAfter, available);
     --object.pins;
-    if (interval_ == 1) --inFlight_;
+    if (!stagedCompletion()) --inFlight_;
     else releaseAt_[releaseWrite_++ % ports_] = available;
     if (object.closing && !object.pins)
         nextSelection_ = std::min(nextSelection_, object.retireAfter);
@@ -480,7 +483,7 @@ void LTCMPageManager::tick(uint64_t cycle)
         roleArea_[i] += (cycle - cycle_) * roleFrames_[i] * pageBytes_;
     cycle_ = cycle;
     reclaimedThisCycle_ = false;
-    if (interval_ > 1) {
+    if (stagedCompletion()) {
         while (releaseRead_ != releaseWrite_ && releaseAt_[releaseRead_ % ports_] <= cycle_) {
             ++releaseRead_;
             --inFlight_;
@@ -503,7 +506,7 @@ void LTCMPageManager::tick(uint64_t cycle)
         if (!retiring_ || cycle_ < retireCycle_) return;
     }
     if (rtlTiming_ && cycle_ < allocationAvailable_) return;
-    for (size_t i = interval_ > 1 ? retiringSlot_ : 0; i < objects_.size(); ++i) {
+    for (size_t i = stagedCompletion() ? retiringSlot_ : 0; i < objects_.size(); ++i) {
         auto& object = objects_[i];
         if (!object.closing || object.pins || object.retireAfter > cycle_) continue;
         auto& run = object.runs[object.count - 1];
@@ -524,7 +527,7 @@ void LTCMPageManager::tick(uint64_t cycle)
                                            : (object.length - 1) % pageBytes_ + 1;
         object.length = tailLength_ ? 0 : object.length - payload;
         liveBytes_ -= payload;
-        if (interval_ > 1) {
+        if (stagedCompletion()) {
             retiring_ = split_ && run.count != 0;
             if (retiring_) retireCycle_ = cycle_ + 2;
             else nextSelection_ = cycle_ + 1;

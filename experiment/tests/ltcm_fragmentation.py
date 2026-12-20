@@ -18,12 +18,15 @@ if mapped_weight:
 rtl_events = os.environ.get('LTCM_TEST_RTL_EVENTS')
 if rtl_events:
     d.addParams({'rtl_events': rtl_events, 'rtl_free_trace': os.environ['LTCM_TEST_RTL_FREE_TRACE']})
-    allocator.addParams({'rtl_timing': 1,
-                         'rtl_direct': int(os.environ.get('LTCM_TEST_RTL_DIRECT', '0')),
-                         'rtl_stream': int(os.environ.get('LTCM_TEST_RTL_STREAM', '0')),
-                         'rtl_split': int(os.environ.get('LTCM_TEST_RTL_SPLIT', '0')),
-                         'rtl_pipeline': int(os.environ.get('LTCM_TEST_RTL_PIPELINE', '0')),
-                         'max_segments': int(os.environ['LTCM_TEST_GEOMETRY_SEGMENTS'])})
+    # No overrides exercises the component constructor defaults.
+    switches = {'single_page_commit': 'LTCM_TEST_SINGLE_PAGE_COMMIT',
+                'rtl_direct': 'LTCM_TEST_RTL_DIRECT', 'rtl_stream': 'LTCM_TEST_RTL_STREAM',
+                'rtl_split': 'LTCM_TEST_RTL_SPLIT',
+                'rtl_mode_fixed_interval': 'LTCM_TEST_LTCM_MODE_FIXED_INTERVAL'}
+    allocator.addParams({key: int(os.environ[var]) for key, var in switches.items() if var in os.environ})
+elif not mapped_weight:
+    # Functional geometry tests also exercise uncalibrated configurations.
+    allocator.addParam('rtl_timing', 0)
 if geometry_segments:
     allocator.addParams({
         'max_segments': geometry_segments,

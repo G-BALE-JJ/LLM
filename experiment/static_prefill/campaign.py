@@ -2,7 +2,6 @@
 """Run pure Prefill controls and static variants in fresh directories with a pinned network."""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import ExitStack
 from hashlib import sha256
 import json
 import os
@@ -74,39 +73,7 @@ def private_nodes(path, size, node_bytes, *, init_control=None):
     if init_control is not None and (not shared or any(
             (control / f'hbm_init_node{node}.bin').stat().st_size != node_bytes for node in range(4))):
         raise ValueError('Invalid reference for immutable node initialization')
-    with ExitStack() as stack:
-        source = stack.enter_context((path / 'program.bin').open('rb'))
-        source.seek(32)
-        pairs = []
-        for node in range(4):
-            pair = []
-            for kind in ('init', 'out'):
-                target = path / f'hbm_{kind}_node{node}.bin'
-                if shared and kind == 'init':
-                    os.link(control / target.name, target)
-                    continue
-                f = stack.enter_context(open(target, 'xb', opener=lambda p, flags: os.open(p, flags, 0o600)))
-                f.truncate(node_bytes)
-                pair.append(f)
-            pairs.append(pair)
-        for offset in range(0, size, 4096):
-            n = min(size-offset, 4096)
-            page = source.read(n)
-            if len(page) != n:
-                raise ValueError('Truncated program image')
-            if page.strip(b'\0'):
-                for f in pairs[(offset//4096) % 4]:
-                    f.seek((offset//16384) * 4096)
-                    f.write(page)
-    # Verify the initial bytes before SST is allowed to map the private file.
-    for node in range(4):
-        with (path / f'hbm_init_node{node}.bin').open('rb') as initial, \
-                (path / f'hbm_out_node{node}.bin').open('rb') as actual:
-            while block := initial.read(4 << 20):
-                if actual.read(len(block)) != block:
-                    raise ValueError(f'Private backing differs at node {node}')
-    write(path / 'host_backing.json', dict(method='private preinitialized mmap', bytes_per_node=node_bytes,
-                                          shared_init=shared, byte_equal_before_load=True))
+    run.prepare_private_hbm(path, size, node_bytes, shared_init=control if shared else None)
 
 
 def plan_files(path):

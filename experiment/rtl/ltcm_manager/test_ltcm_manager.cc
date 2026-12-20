@@ -1,10 +1,13 @@
 #include "Vltcm_manager.h"
 #include "verilated.h"
+#ifdef TEST_VCD
+#include "verilated_vcd_c.h"
+#endif
 
 #include <algorithm>
 #include <cassert>
-#ifndef TEST_DIRECT
-#define TEST_DIRECT 0
+#ifndef TEST_SINGLE_PAGE_COMMIT
+#define TEST_SINGLE_PAGE_COMMIT 0
 #endif
 #ifndef TEST_STREAM
 #define TEST_STREAM 0
@@ -69,9 +72,15 @@ struct Translation {
 
 class Bench {
 public:
-    explicit Bench(const char* path) : trace(path)
+    explicit Bench(const char* path, const char* waveform = nullptr) : trace(path)
     {
         assert(trace.good());
+#ifdef TEST_VCD
+        if (waveform) {
+            dut.trace(&vcd, 99);
+            vcd.open(waveform);
+        }
+#endif
         dut.rst_n = 0;
         dut.reserve_valid = 0;
         dut.descriptor_valid = 0;
@@ -263,8 +272,15 @@ public:
                 assert(!dut.pin_ready && !dut.reserve_ready && !dut.descriptor_ready);
                 assert(!dut.close_ready && !dut.unpin_ready && !dut.free_valid);
             }
+#ifdef TEST_VCD
+            if (vcd.isOpen()) vcd.dump(vcdTime);
+#endif
             dut.clk = 1;
             dut.eval();
+#ifdef TEST_VCD
+            if (vcd.isOpen()) vcd.dump(vcdTime + 500);
+            vcdTime += 1000;
+#endif
             dut.clk = 0;
             dut.eval();
         }
@@ -295,6 +311,10 @@ public:
     unsigned firstAddress() const { return slice(dut.translation_addresses, 0, 21); }
 
     Vltcm_manager dut;
+#ifdef TEST_VCD
+    VerilatedVcdC vcd;
+    vluint64_t vcdTime = 0;
+#endif
     uint64_t cycle = 0;
 
 private:
@@ -327,7 +347,7 @@ void exercise(Bench& bench)
 {
     const auto one = bench.reserve({{127, dma}});
     const auto two = bench.reserve({{page, dma}});
-    assert(one.ready - one.start == (TEST_DIRECT ? 8 : TEST_SPLIT ? 26 : 8 * TEST_INTERVAL - 1) && two.start - one.start == (TEST_DIRECT ? 9 : TEST_SPLIT ? 27 : 8 * TEST_INTERVAL));
+    assert(one.ready - one.start == (TEST_SINGLE_PAGE_COMMIT ? 8 : TEST_SPLIT ? 26 : 8 * TEST_INTERVAL - 1) && two.start - one.start == (TEST_SINGLE_PAGE_COMMIT ? 9 : TEST_SPLIT ? 27 : 8 * TEST_INTERVAL));
     const auto handle = one.handles.front();
     auto miss = bench.translate(handle + 126, 1);
     expect(miss, 126, 1);
@@ -603,8 +623,49 @@ void exercise(Bench& bench)
 }
 
 #if TEST_STREAM
-// Build a fragmented mapping, then fill the pipe with differently aligned
-// ranges and invalid generations. Hold the head while later lanes complete.
+// Make every prefix observable. Descending holes force the same
+// logical and physical ordering, with one guard page between runs.
+void checkUnequalRuns()
+{
+    Bench b("/dev/null");
+    std::vector<Request> requests;
+    unsigned pages = 0;
+    for (unsigned n = TEST_SEGMENTS; n; --n) {
+        requests.push_back({n * page});
+        requests.push_back({page});
+        pages += n;
+    }
+    const auto blocks = b.reserve(requests);
+    const auto tail = b.reserve({{capacity - (pages + TEST_SEGMENTS)*page}}).handles.front();
+    for (unsigned i=0; i<TEST_SEGMENTS; ++i) b.close(blocks.handles[2*i]);
+    const auto handle = b.reserve({{pages*page}}).handles.front();
+    std::mt19937 rng(3658);
+    for (unsigned t=0; t<4096; ++t) {
+        const unsigned start = t ? rng() % (pages*page) : 0;
+        const unsigned end = t ? start + 1 + rng() % (pages*page-start) : pages*page;
+        const auto result = b.translate(handle+start, end-start);
+        assert(result.latency == 5);
+        unsigned base = 0, span = 0;
+        for (unsigned i=0; i<TEST_SEGMENTS; ++i) {
+            const unsigned stop = base + (TEST_SEGMENTS-i)*page;
+            const auto left = std::max(base, start), right = std::min(stop, end);
+            if (left < right) {
+                const auto& actual = result.spans.at(span++);
+                assert(actual.address == left + i*page && actual.bytes == right-left);
+            }
+            base = stop;
+        }
+        assert(result.spans.size() == span);
+        b.unpin(handle);
+    }
+    b.close(handle);
+    for (unsigned i=0; i<TEST_SEGMENTS; ++i) b.close(blocks.handles[2*i+1]);
+    b.close(tail);
+    b.drain();
+    std::cout << "unequal_runs=4096 PASS\n";
+}
+
+// Hold the head while later lanes complete, including invalid generations.
 void checkStream()
 {
     Bench b("/dev/null");
@@ -668,8 +729,8 @@ void checkStream()
 }
 #endif
 
-#if TEST_DIRECT
-void checkDirect()
+#if TEST_SINGLE_PAGE_COMMIT
+void checkSinglePageCommit()
 {
     Bench b("/dev/null");
     std::vector<uint64_t> handles;
@@ -776,17 +837,24 @@ void checkOverlap()
 
 int main(int argc, char** argv)
 {
-    assert(argc == 2);
+    assert(argc == 2 || argc == 3);
     Verilated::commandArgs(argc, argv);
-    Bench bench(argv[1]);
+#ifdef TEST_VCD
+    Verilated::traceEverOn(true);
+#endif
+    Bench bench(argv[1], argc == 3 ? argv[2] : nullptr);
     exercise(bench);
-#if TEST_DIRECT
-    checkDirect();
+#if TEST_SINGLE_PAGE_COMMIT
+    checkSinglePageCommit();
 #endif
 #if TEST_STREAM
     checkStream();
+    checkUnequalRuns();
 #endif
 #if TEST_SPLIT
     checkOverlap();
+#endif
+#ifdef TEST_VCD
+    bench.vcd.close();
 #endif
 }

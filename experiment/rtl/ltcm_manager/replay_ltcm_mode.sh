@@ -1,27 +1,30 @@
 #!/usr/bin/env bash
-# Usage: bash replay_pipeline.sh OUTPUT_DIR [ENTRIES SEGMENTS PAGE_BYTES [pipeline|split|stream|direct]]
+# Usage: bash replay_ltcm_mode.sh OUTPUT_DIR [ENTRIES SEGMENTS PAGE_BYTES [legacy|fixed|split|stream|direct]]
 # Run from the LLM workspace after building the project's Merlin dependency.
 set -euo pipefail
 out=$(realpath -m "${1:?specify output directory}")
 entries=${2:-72}
 segments=${3:-4}
 page=${4:-4096}
-mode=${5:-pipeline}
+mode=${5:-stream}
 export LTCM_TEST_RTL_STREAM=0
 export LTCM_TEST_RTL_DIRECT=0
 case "$mode" in
-    pipeline) export LTCM_TEST_RTL_PIPELINE=1 LTCM_TEST_RTL_SPLIT=0 ;;
-    split) export LTCM_TEST_RTL_PIPELINE=0 LTCM_TEST_RTL_SPLIT=1 ;;
-    stream) export LTCM_TEST_RTL_PIPELINE=0 LTCM_TEST_RTL_SPLIT=0 LTCM_TEST_RTL_STREAM=1 ;;
-    direct) export LTCM_TEST_RTL_PIPELINE=0 LTCM_TEST_RTL_SPLIT=0 LTCM_TEST_RTL_DIRECT=1 ;;
-    *) echo "Expected pipeline, split, stream or direct" >&2; exit 2 ;;
+    legacy) export LTCM_TEST_LTCM_MODE_FIXED_INTERVAL=0 LTCM_TEST_RTL_SPLIT=0 ;;
+    fixed) export LTCM_TEST_LTCM_MODE_FIXED_INTERVAL=1 LTCM_TEST_RTL_SPLIT=0 ;;
+    split) export LTCM_TEST_LTCM_MODE_FIXED_INTERVAL=0 LTCM_TEST_RTL_SPLIT=1 ;;
+    stream) export LTCM_TEST_LTCM_MODE_FIXED_INTERVAL=0 LTCM_TEST_RTL_SPLIT=0 LTCM_TEST_RTL_STREAM=1 ;;
+    direct) export LTCM_TEST_LTCM_MODE_FIXED_INTERVAL=0 LTCM_TEST_RTL_SPLIT=0 LTCM_TEST_RTL_DIRECT=1 ;;
+    *) echo "Expected legacy, fixed, split, stream or direct" >&2; exit 2 ;;
 esac
+commit=${SINGLE_PAGE_COMMIT:-$LTCM_TEST_RTL_DIRECT}
+export LTCM_TEST_SINGLE_PAGE_COMMIT=$commit
 cd "$(dirname "$0")"
 root=$(realpath ../../..)
 merlin=$root/build/hybrid-elements/src/sst/elements/merlin/.libs
 mkdir -p "$out"
 python3 run_verilator.py --geometry "$entries:$segments" --page-bytes "$page" \
-    --"$mode" --out "$out/rtl-$page"
+    --mode "$mode" --single-page-commit "$commit" --out "$out/rtl-$page"
 dir=$out/rtl-$page/d$entries-seg$segments
 export HYBRID_BUILD_DIRECTORY=$out/build
 python3 ../../build.py

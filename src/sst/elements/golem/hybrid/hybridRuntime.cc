@@ -3918,11 +3918,14 @@ public:
   if(!attentionByProducer.empty()){
    std::ofstream detail(dynamicReportPath+".attention.csv");
    require(detail.good(),"cannot open Attention LTCM report");
-   detail<<"producer,consumer,worker,local,directory_rejects,page_rejects,segment_rejects,"
+   detail<<"producer,consumer,worker,producer_kind,producer_operation,role,local,directory_rejects,page_rejects,segment_rejects,"
        "busy_deferrals,retries,denial_to_admission_cycles,consumer_read_cycles,consumer_hbm_bytes\n";
    for(const auto& row:attentionContinuations){
     require(row.readCycles>0,"missing Attention state read");
-    detail<<row.producer<<','<<row.consumer<<','<<tasks[row.producer][1]<<','<<row.local<<','
+    const auto& pt=tasks[row.producer];
+    const char* role=(pt[3]==2 && pt[16]==3)?"out":(pt[3]==2 && pt[16]==4)?"P":
+      (pt[3]==4)?"score":(pt[3]==2)?"attention_state":"other";
+    detail<<row.producer<<','<<row.consumer<<','<<pt[1]<<','<<pt[3]<<','<<pt[16]<<','<<role<<','<<row.local<<','
         <<row.directory<<','<<row.pages<<','<<row.segments<<','<<row.busy<<','<<row.retries<<','
         <<row.denialCycles<<','<<row.readCycles<<','<<row.hbmBytes<<'\n';
    }

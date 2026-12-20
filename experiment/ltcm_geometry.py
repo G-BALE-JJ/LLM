@@ -45,8 +45,10 @@ def add_arguments(parser):
                            help='Enable timed first-weight prefetch with the existing independent scheduling')
     lookahead.add_argument('--prefill-tile-scheduling', action='store_true',
                            help='Coordinate activation windows and DMA prefetch using tile readiness')
-    parser.add_argument('--manager-pipeline', choices=('fixed', 'split', 'stream', 'direct'),
+    parser.add_argument('--manager-mode', choices=('fixed', 'split', 'stream', 'direct'),
                         help='Enable RTL timing with fixed eight-cycle steps or independent, pipelined or single-page direct commit')
+    parser.add_argument('--single-page-commit', action=BooleanOptionalAction,
+                        help='Override early commit independently of split/stream access scheduling')
     parser.add_argument('--rtl-timing', action='store_true',
                         help='Use the measured single-worker RTL timing and arbitration')
 
@@ -54,7 +56,11 @@ def add_arguments(parser):
 def select_config(parser, args, pure_prefill):
     if not pure_prefill:
         parser.error('LTCM geometry replay requires pure Prefill')
-    rtl_timing = args.rtl_timing or args.manager_pipeline is not None
+    selected_mode = args.manager_mode or ('stream' if args.rtl_timing or args.single_page_commit is not None else None)
+    commit = selected_mode == 'direct' if args.single_page_commit is None else args.single_page_commit
+    if commit and selected_mode == 'fixed':
+        parser.error('Single-page commit requires split or stream scheduling')
+    rtl_timing = args.rtl_timing or selected_mode is not None
     if rtl_timing:
         calibrated = (
             args.page_bytes == 4096 and args.directory_entries in (64, 96) and args.segments in (2, 4, 8)
@@ -68,10 +74,11 @@ def select_config(parser, args, pure_prefill):
     config = dict(PREFILL_SELECTED_CONFIG, ltcm_page_bytes=args.page_bytes,
                 ltcm_directory_entries=args.directory_entries, ltcm_segments=args.segments,
                 ltcm_length_encoding=args.length_encoding, ltcm_rtl_timing=rtl_timing,
-                ltcm_rtl_pipeline=args.manager_pipeline == 'fixed',
-                ltcm_rtl_split=args.manager_pipeline == 'split',
-                ltcm_rtl_stream=args.manager_pipeline == 'stream',
-                ltcm_rtl_direct=args.manager_pipeline == 'direct',
+                ltcm_single_page_commit=commit,
+                ltcm_mode_fixed_interval=selected_mode == 'fixed',
+                ltcm_rtl_split=selected_mode == 'split',
+                ltcm_rtl_stream=selected_mode == 'stream',
+                ltcm_rtl_direct=selected_mode == 'direct',
                 prefill_kv_trace=args.kv_trace, ltcm_prefill_parallel_v_read=args.parallel_v_read,
                 ltcm_prefill_packed_v_source=args.packed_v_source,
                 ltcm_prefill_coalesce_resident_io=args.coalesce_resident_io,
@@ -104,8 +111,8 @@ def select_config(parser, args, pure_prefill):
     from persistent_policy import OPTIONS, options
     persistent = options(**{k: getattr(args, 'persistent_' + k) for k in OPTIONS})
     if persistent:
-        if args.manager_pipeline != 'direct' or not args.unified_sram_admission or not args.qk_workspace_progress:
-            parser.error('Persistent modes require --manager-pipeline direct --unified-sram-admission --qk-workspace-progress')
+        if args.manager_mode != 'direct' or not args.unified_sram_admission or not args.qk_workspace_progress:
+            parser.error('Persistent modes require --manager-mode direct --unified-sram-admission --qk-workspace-progress')
         config.update(persistent)
     return config
 

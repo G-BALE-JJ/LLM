@@ -1,0 +1,3 @@
+case,accepted,enqueued,pin_latency,min_pin_ii,single_grant,single_ii
+wave0,287,287,5,1,26,27
+wave1,287,287,5,1,8,9

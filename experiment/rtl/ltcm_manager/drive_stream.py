@@ -1,4 +1,4 @@
-"""Nangate45 ECO for the stream pipeline. Recheck the resulting netlist with STA."""
+"""Nangate45 ECO for the FULLY_PIPELINED access frontend. Recheck the resulting netlist with STA."""
 import re
 import sys
 from pathlib import Path

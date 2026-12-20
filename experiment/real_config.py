@@ -128,10 +128,12 @@ for w in range(workers):
                            'page_bytes': config.get('ltcm_page_bytes', 4096),
                            'directory_entries': config.get('ltcm_directory_entries', 64),
                            'length_encoding': config.get('ltcm_length_encoding', 'bytes'),
-                           'rtl_timing': int(config.get('ltcm_rtl_timing', False)),
-                           'rtl_pipeline': int(config.get('ltcm_rtl_pipeline', False)),
+                           'rtl_timing': int(config.get('ltcm_rtl_timing', True)),
+                           'rtl_mode_fixed_interval': int(config.get('ltcm_mode_fixed_interval', False)),
                            'rtl_direct': int(config.get('ltcm_rtl_direct', False)),
-                           'rtl_stream': int(config.get('ltcm_rtl_stream', False)),
+                           **({'rtl_stream': int(config['ltcm_rtl_stream'])} if 'ltcm_rtl_stream' in config else {}),
+                           'single_page_commit': int(config.get('ltcm_single_page_commit',
+                                                                config.get('ltcm_rtl_direct', False))),
                            'rtl_split': int(config.get('ltcm_rtl_split', False)),
                            'fast_single_frame': int(config.get('ltcm_fast_single_frame', True))})
     a=c.setSubComponent('tile_unit','golem.TileUnitArray',w)

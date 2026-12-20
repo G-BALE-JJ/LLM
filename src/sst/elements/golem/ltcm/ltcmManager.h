@@ -93,11 +93,12 @@ public:
         {"page_bytes", "Allocation frame size in bytes", "4096"},
         {"directory_entries", "Number of active object slots", "64"},
         {"length_encoding", "Object length representation (bytes or tail)", "bytes"},
-        {"rtl_direct", "Commit standalone one-page checks during descriptor validation", "0"},
-        {"rtl_stream", "One ordered all-segment translation per cycle", "0"},
+        {"rtl_direct", "Compatibility preset for stream with single-page commit", "0"},
+        {"single_page_commit", "Commit eligible CHECK descriptors early (defaults to rtl_direct)", "0"},
+        {"rtl_stream", "One ordered all-segment translation per cycle", "1"},
         {"rtl_split", "Independent allocation, run retirement and access sequencers", "0"},
-        {"rtl_pipeline", "Use staged RTL issue and completion edges", "0"},
-        {"rtl_timing", "Use the 4 KiB Verilator-calibrated controller timing", "0"},
+        {"rtl_mode_fixed_interval", "Use fixed-interval RTL issue and completion edges", "0"},
+        {"rtl_timing", "Use the 4 KiB Verilator-calibrated controller timing", "1"},
         {"ports", "Maximum in-flight translation and data transactions", "64"},
         {"fast_single_frame", "Use the two-stage priority encoder for single-frame allocation", "1"})
 
@@ -182,7 +183,7 @@ private:
     unsigned maxSegments_;
     bool fastSingleFrame_;
     bool rtlTiming_;
-    bool direct_;
+    bool singlePageCommit_;
     uint64_t singleGrants_ = 0, singleDma_ = 0, singleDmaCycles_ = 0;
     bool stream_;
     bool split_;
@@ -199,6 +200,8 @@ private:
     size_t retiringSlot_ = 0;
     uint64_t retireCycle_ = 0, nextSelection_ = UINT64_MAX;
     bool retiring_ = false;
+    // A one-cycle issue interval still needs delayed credit return and reclamation.
+    bool stagedCompletion() const { return stream_ || interval_ > 1; }
     bool issueEdge() const { return stream_ || interval_ == 1 || cycle_ % interval_ == 1; }
     // A request sampled on phase zero commits on the final edge.
     uint64_t latency(uint64_t steps) const { return split_ ? steps : steps * interval_ + interval_ - 1; }

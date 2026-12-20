@@ -379,3 +379,9 @@ Attention QK、PV 与 Softmax 使用各自的 score、P 和 KV 交接，远端 K
 - **Final RMSNorm → LM Head。** GEMV 已能按 N tile 连续计算。先记录 final RMSNorm 输出发布与首块权重到齐的时刻，确认瓶颈在 B 时，再在输入行就绪前尝试填入已有权重槽。 [GEMV 流水](../src/sst/elements/golem/hybrid/parallelNGemv.h#L143)
 
 用同一次 S512 和 S1024 全图回放对齐 A/B 写确认、TU 首次 MAC 和后续空转，按真实关键链归因。候选实验优先改 RMSNorm 的交付粒度，并同时覆盖 Q/K/V 与 Gate/Up，其他路径的等待计数一起采集。验收比较首 token cycles、TU 空转、HBM 字节、LTCM 占用和逐位结果。首 token 的比较能检验等待有没有从算子入口挪到后续 tile 之间。
+
+## 2026-12-20 对象级 Attention 优化实施细则
+
+下一轮优化已从“提高统一 headroom”改为“按对象和消费时间选择驻留”。当前 S1024 零拒绝基线的 3,840 条 `.out` continuation 全部本地完成，HBM 回读为 0，headroom=8/12/16 的 TTFT 完全相同。因此不再扩大 `.out`，而是分别评估 P、scale、score、PV 和 `.old`。
+
+执行方案、实验矩阵、对象级 trace 字段、零拒绝门槛、Down C 优先级和 full graph 验收定义统一见交接文档的“2026-12-20 Attention 对象级优化执行方案”。新机制必须先复用已有 `attentionPOnly`、真实写 ACK、最后 reader close、LTCM reserveTask 和 HBM fallback。没有完整 reader 集合、预计消费者 ready 周期或 ACK 证据的对象不得驻留。

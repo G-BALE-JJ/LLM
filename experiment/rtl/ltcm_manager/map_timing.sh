@@ -9,6 +9,17 @@ fi
 entries=$1
 segments=$2
 page_bytes=${5:-4096}
+mode=${MODE:-stream}
+case "$mode" in
+  legacy) mode_value=0 ;;
+  fixed) mode_value=1 ;;
+  split) mode_value=2 ;;
+  stream) mode_value=3 ;;
+  direct) mode_value=4 ;;
+  *) echo "MODE must be legacy, fixed, split, stream or direct" >&2; exit 2 ;;
+esac
+commit=${SINGLE_PAGE_COMMIT:-$((mode_value == 4))}
+[[ $commit =~ ^[01]$ && ( $commit == 0 || $mode_value -ge 2 ) ]] || { echo "Invalid SINGLE_PAGE_COMMIT" >&2; exit 2; }
 liberty=$(realpath "$3")
 rtl=$(realpath "$(dirname "$0")/ltcm_manager.sv")
 mkdir -p "$4"
@@ -24,7 +35,7 @@ EOF
 # Preserve the original mapping recipe for reproducing historical runs.
 synth="synth -top ltcm_manager -noabc"
 abc="abc"
-if [[ ${PIPELINE:-0} != 0 && ${REFERENCE_MAP:-0} == 0 ]]; then
+if [[ $mode_value != 0 && ${REFERENCE_MAP:-0} == 0 ]]; then
     synth+=" -run :fine
 memory_map
 opt -fast
@@ -37,7 +48,7 @@ opt_clean"
 fi
 cat > map.ys <<EOF
 read_verilog -sv "$rtl"
-chparam -set PIPELINE ${PIPELINE:-0} -set SLOTS $entries -set SEGMENTS $segments -set PAGE_BYTES $page_bytes ltcm_manager
+chparam -set LTCM_MODE $mode_value -set SINGLE_PAGE_COMMIT $commit -set SLOTS $entries -set SEGMENTS $segments -set PAGE_BYTES $page_bytes ltcm_manager
 $synth
 dfflibmap -liberty "$liberty"
 $abc -liberty "$liberty" -constr abc.constr -D 1000
@@ -70,7 +81,7 @@ report_tns -digits 4
 report_worst_slack -digits 4
 exit
 EOF
-if [[ ${PIPELINE:-0} -ge 3 || ${RESIZE_DRIVERS:-0} == 1 ]]; then
+if [[ $mode_value -ge 3 || ${RESIZE_DRIVERS:-0} == 1 ]]; then
     # Preserve the initial mapping and actual path report. Delay only direct
     # port-to-D connections, and resize loaded drivers using the same library.
     sed '/^report_checks/,$d' timing.tcl > sizing.tcl
@@ -78,7 +89,7 @@ if [[ ${PIPELINE:-0} -ge 3 || ${RESIZE_DRIVERS:-0} == 1 ]]; then
 exit' >> sizing.tcl
     sta -exit sizing.tcl > sizing.log 2>&1
     mv mapped.v initial.v
-    python3 "$(dirname "$rtl")/drive_stream.py" "$liberty" initial.v sizing.log mapped.v 10 > sizing_area.log
+    python3 "$(dirname "$rtl")/drive_stream.py" "$liberty" initial.v sizing.log mapped.v "${DRIVE_THRESHOLD:-9}" > sizing_area.log
 fi
 sta -exit timing.tcl > timing.log 2>&1
 if grep -q '^Error:' timing.log || ! grep -q '^worst slack ' timing.log; then

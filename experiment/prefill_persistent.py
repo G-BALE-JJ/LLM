@@ -17,7 +17,7 @@ def select_config(parser,args,pure_prefill):
     config=dict(PREFILL_SELECTED_CONFIG,ltcm_page_bytes=4096,ltcm_directory_entries=72,
                 ltcm_segments=4,ltcm_length_encoding='bytes',ltcm_rtl_timing=True,
                 ltcm_rtl_direct=True,ltcm_rtl_stream=False,ltcm_rtl_split=False,
-                ltcm_rtl_pipeline=False,ltcm_unified_sram_admission=True,
+                ltcm_mode_fixed_interval=False,ltcm_unified_sram_admission=True,
                 ltcm_qk_workspace_progress=True,ltcm_share_residual_entries=True,
                 ltcm_timeline=True)
     if not args.control:

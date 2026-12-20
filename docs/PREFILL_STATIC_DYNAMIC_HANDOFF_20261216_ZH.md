@@ -258,3 +258,128 @@ cat experiment/results/ffn_early_20261216/complete/summary.csv
 5. 交付前端和合规 Runtime 代码、可复现实验入口、架构接口与成本表、逐组结果和中文报告。记录候选去留、尚缺证据、源码与库哈希、磁盘余量和恢复命令。中断后先核对进程、日志、验证状态与已完成用例，只补缺失部分。遇到硬件审批或容量限制时，交付已完成的独立工作和具体阻塞点。
 
 </details>
+
+## 2026-12-20 Attention 对象级优化执行方案
+
+本节是下一阶段的执行计划，覆盖目标、实现边界、观测、实验矩阵和验收标准。它取代“继续调一个统一 Attention headroom 数值”的做法。已有 `headroom/retry` 结果表明，S1024 的跨 KV tile `.out` 已能全部本地交接，继续改变 `ltcm_attention_directory_headroom` 不改变 TTFT、HBM 回读或拒绝计数。
+
+### 目标和非目标
+
+主目标是提高 **有效 Attention SRAM 驻留**，同时降低完整 L1 Prefill 的 TTFT。有效驻留必须在消费者真正读取前完成写 ACK，并且被完整 reader 集合消费。只提高 allocated pages 或 published resident bytes 而增加等待，不算收益。
+
+每个候选必须同时满足以下硬门槛。
+
+- `capacity_misses == 0`
+- `directory_misses == 0`
+- `segment_misses == 0`
+- Down C 保护、需求 DMA 和 ACK 顺序全部通过
+- 16 个 Worker 的分配、关闭、页归还完全清账
+- Tensor bitwise、KV exact、architecture audit、accounting closed 全部通过
+- TTFT 不得高于固定布局控制，正式候选要求至少降低 0.5%，诊断候选只记录结果
+- Attention 相关 HBM 回读下降，或在回读不变时有效 resident byte-cycles 上升且 TTFT 不退化
+
+非目标包括扩大 SRAM、增加 FIFO、增加端口、改变 TU 数量、改变 FP16/FP32 语义、改变 K 顺序、放宽 Down C 保护、使用宿主机零成本调度、删掉失败请求或把 HBM fallback 伪装成 SRAM 命中。
+
+### 当前基线事实
+
+当前零拒绝 S1024 配置是 72 项目录、4 段、4 KiB 页、`FULLY_PIPELINED` 访问、单页快速提交开启和 Gate/Up 前 6 对驻留。一次完整对象审计显示 Attention continuation 3,840 条全部本地完成，consumer HBM bytes 为 0，页/目录/分段拒绝均为 0，但出现 465,595 次 busy deferral。headroom=8、12、16 三组 TTFT 都是 4,807,388 cycles，说明统一 headroom 已经不是优化旋钮。
+
+因此第一阶段不再扩展 `.out`。重点转向 `.out`、P、scale、score、PV、`.old` 的对象角色、消费者时间和 busy 原因。现有代码已经有 `attentionPOnly` 回退路径，但当前零拒绝运行没有触发，因为全量 continuation 能一次成功申请。后续要测量，而不是假设该路径有效。
+
+### 阶段 A：对象级观测
+
+先改 SST 轻量 trace，不改变准入行为。状态由 Hybrid Manager 的 `DynamicOutput`、`AttentionContinuation` 和 `TaskTimeline` 保存，LTCM Manager 仍只负责页、目录、段、pin、ACK 和回收。每个 Attention dynamic object 增加或导出以下字段。
+
+```text
+producer_task
+consumer_task / full reader list
+worker
+role = out | P | scale | score | PV | old | other
+bytes / page_count
+reserve_cycle
+reserve_result
+allocation_grant_cycle
+write_ack_cycle
+first_reader_ready_cycle
+first_reader_submit_cycle
+last_reader_ack_cycle
+close_cycle
+physical_release_cycle
+fallback_reason
+busy_deferral_cycles
+page_rejects / directory_rejects / segment_rejects
+```
+
+对象日志要和 `trace.csv.tasks.csv`、`trace.csv`、`trace.csv.admission.csv` 通过 task/object key 对拍。报告输出 `trace.csv.ltcm.csv.attention_objects.csv`，保留现有 `attention.csv` 作为 continuation 汇总。不能用 `resident_observed.bin` 作为运行时输入，它只能做验证证据。
+
+### 阶段 B：`.out` 保持控制，P/scale 分级试验
+
+因为 `.out` 已经全部本地完成，第一组正式试验保持 `.out` 行为不变，只改变 Attention 中间对象的驻留决策。优先级如下。
+
+1. P 和 scale 只有在写 ACK 早于消费者 ready，且不会挤占 Down C/必需 DMA 额度时才驻留。
+2. score 仅在现有 `direct_score` 路径无法直接访问，且其生命周期短于一个 QK/Softmax 消费窗口时尝试驻留。
+3. PV 只有在真实 PV 消费者同 worker、reader 集合完整、且能够减少 HBM 回读时尝试驻留。
+4. `.old` 只有在下一阶段明确存在复用 reader，且其释放时间早于下一必需工作区申请时才尝试驻留。
+
+每个候选只打开一种 role，避免把收益和资源竞争混在一起。准入失败必须保留 HBM fallback，并记录原因。生产者任务不得因为可选驻留失败而阻塞必需计算，Down C 保护优先级高于所有 Attention 可选对象。
+
+### 阶段 C：消费时间排序
+
+对每个可选对象计算一个只使用已存在信息的优先级，不引入运行时复杂搜索。
+
+```text
+consumer_slack = first_reader_ready - write_ack_estimate
+reuse_bytes = logical_HBM_bytes_saved_if_local
+hold_cost = pages * expected_hold_cycles
+entry_cost = 1 directory entry * expected_hold_cycles
+```
+
+只允许 `consumer_slack >= 0` 的对象进入本地候选。候选按 `reuse_bytes / (hold_cost + entry_cost)` 排序。ready queue 中已有消费者优先于未来消费者。预计释放周期取最后 reader close，不以 producer retire 代替。排序无法得到可信预计周期时直接 fallback，不使用宿主机假设。
+
+这个排序可以先作为离线 planner 输出对象优先级，运行时只执行有限候选和真实 `reserveTask`，不新增硬件端口。若需要运行时保存额外状态，先列出寄存器/内存、写入端口、反压、ACK 和面积，再按架构审批规则处理。
+
+### 阶段 D：实验矩阵
+
+每个配置使用同一冻结 L1 输入、同一 SST/NoC/HBM 构建、同一 Manager 几何和同一 Down C 保护。
+
+|组|`.out`|P|scale|score|PV|`.old`|目的|
+|---|---|---|---|---|---|---|---|
+|C0|原策略|原策略|原策略|原策略|原策略|原策略|固定控制|
+|A1|保留|开启|关闭|关闭|关闭|关闭|验证 P 单独收益|
+|A2|保留|关闭|开启|关闭|关闭|关闭|验证 scale 单独收益|
+|A3|保留|关闭|关闭|开启|关闭|关闭|验证 score 单独收益|
+|A4|保留|关闭|关闭|关闭|开启|关闭|验证 PV 单独收益|
+|A5|保留|关闭|关闭|关闭|关闭|开启|验证 old 单独收益|
+|B1|保留|P+scale|关闭|关闭|关闭|验证短链组合|
+|B2|保留|P+scale|score|PV|关闭|验证 Attention 主链组合|
+|B3|保留|按时间排序|按时间排序|按时间排序|按时间排序|按时间排序|最终候选|
+
+第一轮跑 S512、S1024。若 A1–A5 都没有正收益，不扩大到全形状。若出现正收益，再补 S17、S64、S65、S256、S65-H1024 做泛化和负载边界。
+
+### 每组输出和验收
+
+每组必须输出以下 cycle 口径指标。
+
+- TTFT、完整请求和最终 drain
+- Attention 阶段起止周期、最晚 Worker、worker tail
+- TU mean/peak occupancy，使用 `metrics.py` 的真实 `RESOURCE_INTERVAL`
+- allocated LTCM byte-cycles、published resident byte-cycles、按 role 分解
+- HBM read/write bytes，按 `.out/P/scale/score/PV/.old/other` 分解
+- `capacity_misses`、`directory_misses`、`segment_misses`
+- `trace.csv.admission.csv` 中 pages/directory/segments/busy 结果
+- Down C protect/grant/ACK/close 顺序
+- 对象首读、末读、关闭、物理归还周期
+- bitwise tensor、KV、architecture audit、accounting closed
+
+接受候选必须满足：零拒绝、Down C 保护无变化、完整正确性通过、有效 resident 增加或 HBM traffic 减少，并且 TTFT 不退化。局部 Attention 读回减少但 TTFT 变慢的候选直接拒绝。若多个候选 TTFT 接近，优先选择目录/页占用更低、对象 trace 更简单的候选。
+
+### 实施顺序和复现入口
+
+1. 在 `hybridRuntime.cc` 增加对象级 Attention trace，先用当前零拒绝配置重跑 S1024，核对 trace 与已有 3,840 continuation 完全一致。
+2. 在已有 `dataflow_plan.py`/manifest 语义中生成 P、scale、score、PV、old 的对象角色和 reader 集合。没有完整 reader 集合的对象不进入本地候选。
+3. 实现单 role 试验开关，保留 HBM fallback 和原有 ACK/close/release。
+4. 用 `experiment/build.py` 构建同一 SST 库，先跑 S512/S1024 微测，再跑 full graph。
+5. 生成 `attention_objects.csv`、`attention_role_summary.csv`、`attention_candidate_summary.csv` 和报告。
+6. 对正收益候选跑 Verilator/LTCM replay、full graph validation 和静态资源核对，再决定是否更新默认策略。
+
+当前不能把 `attention_headroom` 改成新的默认值，也不能把任何 role 直接加入驻留计划。只有阶段 B–D 的全图验收通过后才改变默认配置。

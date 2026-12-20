@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="310" viewBox="0 0 900 310">
+ <style>.axis{stroke:#222;stroke-width:1}.txt{font:14px sans-serif}.p{fill:#4e79a7}.q{fill:#e15759}.r{fill:#59a14f}.s{fill:#f28e2b}</style>
+ <text x="20" y="24" class="txt">FULLY_PIPELINED 访问前端（源码 p_valid/c_valid/u_valid[4]）</text>
+ <line x1="120" y1="55" x2="850" y2="55" class="axis"/><line x1="120" y1="55" x2="120" y2="275" class="axis"/>
+ <g class="txt"><text x="125" y="48">0</text><text x="265" y="48">1</text><text x="405" y="48">2</text><text x="545" y="48">3</text><text x="685" y="48">4</text><text x="825" y="48">5</text><text x="35" y="92">S0 capture</text><text x="35" y="132">S1 directory</text><text x="35" y="172">S2 bounds</text><text x="35" y="212">S3 clip</text><text x="35" y="252">S4 response</text></g>
+ <g class="axis"><line x1="260" y1="55" x2="260" y2="275"/><line x1="400" y1="55" x2="400" y2="275"/><line x1="540" y1="55" x2="540" y2="275"/><line x1="680" y1="55" x2="680" y2="275"/><line x1="820" y1="55" x2="820" y2="275"/></g>
+ <g><rect x="125" y="75" width="130" height="24" class="p"/><rect x="265" y="115" width="130" height="24" class="p"/><rect x="405" y="155" width="130" height="24" class="p"/><rect x="545" y="195" width="130" height="24" class="p"/><rect x="685" y="235" width="130" height="24" class="p"/>
+ <rect x="265" y="75" width="130" height="24" class="q"/><rect x="405" y="115" width="130" height="24" class="q"/><rect x="545" y="155" width="130" height="24" class="q"/><rect x="685" y="195" width="130" height="24" class="q"/><rect x="825" y="235" width="50" height="24" class="q"/></g>
+ <text x="120" y="300" class="txt">每个颜色代表一个请求。连续独立请求可重叠，translation_ready 拉低时 response ring 停止出队。</text>
+</svg>

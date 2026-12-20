@@ -40,7 +40,8 @@ def setup(root, ref):
     os.environ.update(HYBRID_PRIVATE_BACKING='1', GOLEM_GEMM_WAIT_DIAG='1')
     prov = read(ref/'s1024/provenance.json')
     for name,h in prov['sha256'].items():
-        if not name.endswith(('/program.bin','experiment/run.py')):
+        # This driver bypasses the standard CLI and checks each replay image separately.
+        if not name.endswith(('/program.bin','experiment/run.py','experiment/prefill_optimized.py')):
             require(digest(ROOT/name)==h, 'Source or library drift: '+name)
     libs = list(map(Path,prov['library_paths']))
     run.build = lambda:libs[0]
