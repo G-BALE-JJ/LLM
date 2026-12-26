@@ -39,6 +39,8 @@ def main(argv=None, *, add_experiment_arguments=None, select_experiment=None):
                         help='Trace Down operand readiness and weight/partial-C local read arbitration')
     parser.add_argument('--compact-artifacts', action='store_true',
                         help='Retain TU compute intervals only and write a sparse HBM output image')
+    parser.add_argument('--compact-hbm', action='store_true',
+                        help='Retain sparse per-node HBM images and validate in RAM without writing output.bin')
     args = parser.parse_args(argv)
     if args.prompt < 1 or args.decode < 0:
         parser.error('prompt must be positive and decode must be nonnegative')
@@ -115,7 +117,7 @@ def main(argv=None, *, add_experiment_arguments=None, select_experiment=None):
     if args.compact_artifacts:
         program.config['compact_artifacts'] = True
     out = args.out.resolve()
-    result = run_prepared(program, out, sim_timeout=7200, max_cycles=10000000000)
+    result = run_prepared(program, out, sim_timeout=7200, max_cycles=10000000000, compact_hbm=args.compact_hbm)
     print(json.dumps({key: result[key] for key in (
         'passed', 'bitwise_tensors', 'cache_exact', 'total_cycles', 'architecture_audit'
     )}, indent=2), flush=True)

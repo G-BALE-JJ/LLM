@@ -32,6 +32,8 @@ def summarize(trace, events, expected_decode=None, real=False):
     switches={name:[e for e in events if e['event']==name]
               for name in ('mode_transition_begin','mode_transition_end')}
     transition=0
+    prefill_retirement=times[0]
+    decode_after=None
     if n:
         if any(len(x)!=1 for x in switches.values()):
             raise AssertionError('Mode transition must occur exactly once')
@@ -40,6 +42,12 @@ def summarize(trace, events, expected_decode=None, real=False):
         if not times[0]<=switch_begin<=switch_end<=times[1]:
             raise AssertionError('Mode transition crosses token/phase boundaries')
         transition=switch_end-switch_begin
+        drains=[cycle(e) for e in events if e['event']=='phase0_drained']
+        if drains:
+            if len(drains)!=1 or not times[0]<=drains[0]<=switch_begin:
+                raise AssertionError('Invalid drained Prefill boundary')
+            prefill_retirement=drains[0]
+            decode_after=switch_end
     elif any(switches.values()):
         raise AssertionError('Unexpected mode transition in a Prefill-only run')
 
@@ -63,8 +71,11 @@ def summarize(trace, events, expected_decode=None, real=False):
         if not a<=b<=c<=d or not 0<=step<=n or r['mode']!=str(int(step>0)):
             raise AssertionError('Invalid task timeline or phase assignment')
         lower=start if step==0 else times[step-1]
-        if not lower<=a<=d<=times[step]:
+        upper=times[step] if step else prefill_retirement
+        if not lower<=a<=d<=upper:
             raise AssertionError('Task crosses a token boundary')
+        if step==1 and decode_after is not None and a<decode_after:
+            raise AssertionError('Decode task dispatched before the mode switch completed')
     pre=[r for r in trace if r['mode']=='0']
     dec=[r for r in trace if r['mode']=='1']
     intervals=[b-a for a,b in zip(times,times[1:])]

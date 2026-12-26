@@ -2,6 +2,7 @@
 import tempfile
 import unittest
 import hashlib
+import json
 import sys
 from pathlib import Path
 from unittest.mock import patch
@@ -18,6 +19,40 @@ from report import pressure
 
 
 class Campaign(unittest.TestCase):
+    def test_compact_hbm_maps_private_output_and_validates_it_in_memory(self):
+        raw = bytes(4096) + bytes(range(256)) * 103 + b'last'
+        expected = b'X' + raw[1:]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)
+
+            def save(out):
+                image = out / 'program.bin'
+                image.write_bytes(bytes(32) + raw)
+                return image
+
+            def simulate(_command, *, env, **_kwargs):
+                self.assertEqual(env['HYBRID_PRIVATE_BACKING'], '1')
+                with (path / 'hbm_out_node0.bin').open('r+b') as stream:
+                    stream.write(b'X')
+
+            program = SimpleNamespace(config={'managers': 1, 'hbm_node_mib': 1}, initial=raw, save=save)
+            with patch.object(run, 'build', return_value=path), \
+                 patch.object(run, 'network_libraries', return_value=[]), \
+                 patch.object(run, 'record_provenance'), \
+                 patch.object(run.subprocess, 'run', side_effect=simulate), \
+                 patch.object(run, 'validate', return_value={'passed': True}) as validator:
+                run.run_prepared(program, path, validator=validator, compact_hbm=True)
+
+            validator.assert_called_once_with(path, assembled=expected)
+            record = json.loads((path / 'assembled.json').read_text())
+            self.assertEqual(record['sha256'], hashlib.sha256(expected).hexdigest())
+            self.assertTrue(json.loads((path / 'host_backing.json').read_text())['byte_equal_before_load'])
+            self.assertFalse((path / 'output.bin').exists())
+            self.assertEqual(len(list(path.glob('hbm_init_node*.bin'))), 4)
+            self.assertEqual(len(list(path.glob('hbm_out_node*.bin'))), 4)
+            with (path / 'hbm_init_node0.bin').open('rb') as stream:
+                self.assertEqual(stream.read(1), b'\0')
+
     def test_in_memory_collection(self):
         with tempfile.TemporaryDirectory() as tmp:
             p=Path(tmp)

@@ -37,6 +37,20 @@ class MetricTests(unittest.TestCase):
         trace[2]['start_cycle']='499'
         with self.assertRaises(AssertionError):summarize(trace,events,2)
 
+    def test_first_token_precedes_retirement_of_non_token_prefill_work(self):
+        trace,events=self.sample()
+        trace[1].update(worker_end_cycle='508',end_cycle='510')
+        events[2]['cycle']='511'
+        events.append(dict(event='phase0_drained',step='0',cycle='511'))
+        self.assertEqual(summarize(trace,events,2)['ttft_cycles'],400)
+        trace[2]['start_cycle']='515'
+        with self.assertRaisesRegex(AssertionError,'mode switch completed'):
+            summarize(trace,events,2)
+        trace[2]['start_cycle']='520'
+        trace[1]['end_cycle']='512'
+        with self.assertRaisesRegex(AssertionError,'crosses a token boundary'):
+            summarize(trace,events,2)
+
     def test_prefill_only_accounts_for_token_and_drain(self):
         trace,events=self.sample()
         prefill_events=events[:2]+[dict(event='request_end',step='0',cycle='510')]

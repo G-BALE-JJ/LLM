@@ -403,6 +403,9 @@ class GlobalMemoryImplement : public GlobalMemoryAPI {
     uint64_t dmaStatusAddress(uint64_t offset) const;
     std::string networkEndpointName;
 public:
+    uint64_t localReadBytes() const { return localReadBytes_; }
+    uint64_t localWriteBytes() const { return localWriteBytes_; }
+
     SST_ELI_REGISTER_SUBCOMPONENT(
         GlobalMemoryImplement,                      // C++ 类名
         "golem", "GlobalMemory",                    // 元素库名与子组件名称

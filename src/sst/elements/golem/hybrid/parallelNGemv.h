@@ -10,7 +10,7 @@ namespace SST::Golem::Hybrid {
 
 // Software mapping only: TU j owns output columns [64*j,64*j+64).
 // Four B slots reuse the existing GM allocation. Each distinct B matrix
-// crosses the existing programming port; inputs use the existing scatter.
+// crosses the existing programming port; input delivery uses the configured array interface.
 // One operand bank and output context per TU remain live across K tiles.
 class ParallelNGemv {
 public:
@@ -27,6 +27,13 @@ public:
     struct WeightLookaheadStats {
         uint64_t issued=0, timely=0, late=0, earlyCycles=0, exposedCycles=0;
     };
+    struct SlotStats {
+        uint64_t cycles=0, empty=0, waitingWeights=0, programInFlight=0;
+    };
+    struct InputStats {
+        uint64_t commands=0, ingress=0, sink=0;
+    };
+    const InputStats& inputStats() const { return inputStats_; }
     explicit ParallelNGemv(TileEngineAPI* te):te_(te) {}
     bool active()const{return active_;}
     uint64_t launches()const{return launches_;} // logical N-tile x K-tile launches
@@ -36,18 +43,24 @@ public:
     uint32_t maxTus()const{return ids_.size();}
     uint32_t slotHighWater()const{return highWater_;}
     const WeightLookaheadStats& lookaheadStats() const { return lookaheadStats_; }
+    const SlotStats& slotStats() const { return slotStats_; }
     void start(uint32_t tiles,uint32_t kTiles,Input input,Weight weight,Output output,
                std::function<void()> done,bool enablePrefetch=true,bool streaming=false,WeightBatch weightBatch={},
-               WeightLookahead lookahead={}, uint32_t finalK=64) {
+               WeightLookahead lookahead={}, uint32_t finalK=64, bool observeSlots=false, bool broadcast=false) {
         if(active_ || !tiles || tiles>64 || !kTiles || !finalK || finalK>64)
             throw std::runtime_error("invalid parallel N GEMV");
         ids_.resize(tiles);for(uint32_t j=0;j<tiles;++j)ids_[j]=j;
         kTiles_=kTiles;finalK_=finalK;input_=std::move(input);weight_=std::move(weight);
         output_=std::move(output);done_=std::move(done);
         launches_=groups_=launchMask_=completionMask_=0;highWater_=0;active_=true;kt_=0;prefetchWeights_.clear();
-        prefetchReady_=prefetchInputReady_=false;enablePrefetch_=enablePrefetch;streaming_=streaming;weightBatch_=std::move(weightBatch);
+        broadcast_=broadcast;
+        inputStats_={};
+        inputEpoch_.fill(0);
+        broadcastPending_=false;
+        prefetchReady_=prefetchInputReady_=false;enablePrefetch_=enablePrefetch && !broadcast;streaming_=streaming;weightBatch_=std::move(weightBatch);
         lookahead_=std::move(lookahead);
         lookaheadStats_={};
+        slotStats_={};observeSlots_=observeSlots;
         lookaheadLive_=lookaheadReading_=false;
         if(streaming_){
             streamSlots_={};streamBusy_.fill(false);streamK_=streamNext_=streamLaunched_=0;
@@ -89,12 +102,10 @@ public:
             }
             if(inputReady_ && programmed_==ids_.size()){stage_=Scatter;usePrefetch_=false;}
         } else if(stage_==Scatter && !pending_) {
-            Values inputs;inputs.reserve(ids_.size()*64);
-            for(auto id:ids_){(void)id;inputs.insert(inputs.end(),inputValues_.begin(),inputValues_.end());}
             pending_=true;
-            if(!te_->programGemmInputScatterBankAsync(ids_,0,inputs,2,
-                AttentionClusterTrafficClass::ProjectionInputScatter,++tag_,cycle_,
-                [this](bool ok,uint64_t){check(ok);pending_=false;stage_=Launch;}))pending_=false;
+            if(!programInput(ids_,[this](bool ok,uint64_t){
+                check(ok);pending_=false;stage_=Launch;
+            }))pending_=false;
         } else if(stage_==Launch) {
             remaining_=ids_.size();
             if(te_->launchGemmArrayGroupActiveBank(ids_,0,kt_?1:0,activeK(kt_),cycle_,
@@ -122,6 +133,40 @@ public:
         }
     }
 private:
+    bool programInput(const std::vector<uint32_t>& targets, TileEngineAPI::GemmBufferCallback ack) {
+        bool accepted;
+        if(broadcast_) {
+            accepted=te_->programGemmInputGroupBankAsync(targets,0,inputValues_,2,
+                AttentionClusterTrafficClass::ProjectionInputBroadcast,++tag_,cycle_,std::move(ack));
+        } else {
+            Values inputs;
+            inputs.reserve(targets.size()*inputValues_.size());
+            for(size_t i=0;i<targets.size();++i)
+                inputs.insert(inputs.end(),inputValues_.begin(),inputValues_.end());
+            accepted=te_->programGemmInputScatterBankAsync(targets,0,inputs,2,
+                AttentionClusterTrafficClass::ProjectionInputScatter,++tag_,cycle_,std::move(ack));
+        }
+        if(accepted){
+            ++inputStats_.commands;
+            inputStats_.sink+=128*targets.size();
+            inputStats_.ingress+=128*(broadcast_ ? 1 : targets.size());
+        }
+        return accepted;
+    }
+    void offerStreamBroadcast(){
+        if(!streamInputReady_ || broadcastPending_)return;
+        const uint32_t epoch=streamK_+1;
+        std::vector<uint32_t> targets;
+        for(auto tu:ids_)
+            if(!streamBusy_[tu] && inputEpoch_[tu]!=epoch)targets.push_back(tu);
+        if(targets.empty())return;
+        broadcastPending_=true;
+        if(!programInput(targets,[this,targets,epoch](bool ok,uint64_t){
+            check(ok);
+            for(auto tu:targets)inputEpoch_[tu]=epoch;
+            broadcastPending_=false;
+        }))broadcastPending_=false;
+    }
     // Exactly four existing 8-KiB GM staging slots. A slot is retained until
     // matrix programming completes, so no additional software weight window is
     // treated as free storage. Each TU keeps its sole operand/output context.
@@ -142,6 +187,16 @@ private:
             return;
         }
         if(streamK_>=kTiles_)return;
+        if(observeSlots_){
+            ++slotStats_.cycles;
+            if(streamPrograms_)++slotStats_.programInFlight;
+            if(std::all_of(streamSlots_.begin(),streamSlots_.end(),[](const StreamSlot& slot){return slot.state==StreamSlot::Empty;}))
+                ++slotStats_.empty;
+            if(std::any_of(streamSlots_.begin(),streamSlots_.end(),[](const StreamSlot& slot){return slot.state==StreamSlot::Loading;}) &&
+               std::all_of(streamSlots_.begin(),streamSlots_.end(),[](const StreamSlot& slot){
+                   return slot.state==StreamSlot::Empty || slot.state==StreamSlot::Loading;
+               }))++slotStats_.waitingWeights;
+        }
         if(!streamInputIssued_){
             streamInputIssued_=true;
             input_(streamK_,[this](const Values& a){
@@ -149,6 +204,7 @@ private:
                 inputValues_=a;streamInputReady_=true;
             });
         }
+        if(broadcast_)offerStreamBroadcast();
         // Coalesce at most four adjacent N tiles into the same bounded slots.
         // Empty slots only: no staging region is overwritten before programming.
         if(weightBatch_ && streamNext_<ids_.size() &&
@@ -198,11 +254,14 @@ private:
                     })){--streamPrograms_;s.state=StreamSlot::Ready;}
             }
             if(s.state==StreamSlot::Programmed && streamInputReady_){
-                s.state=StreamSlot::Scattering;
-                if(!te_->programGemmInputScatterBankAsync({s.tile},0,inputValues_,2,
-                    AttentionClusterTrafficClass::ProjectionInputScatter,++tag_,cycle_,
-                    [this,slot](bool ok,uint64_t){check(ok);streamSlots_[slot].state=StreamSlot::Launchable;}))
-                    s.state=StreamSlot::Programmed;
+                if(broadcast_) {
+                    if(inputEpoch_[s.tile]==s.k+1)s.state=StreamSlot::Launchable;
+                } else {
+                    s.state=StreamSlot::Scattering;
+                    if(!programInput({s.tile},[this,slot](bool ok,uint64_t){
+                        check(ok);streamSlots_[slot].state=StreamSlot::Launchable;
+                    }))s.state=StreamSlot::Programmed;
+                }
             }
             if(s.state==StreamSlot::Launchable){
                 const uint32_t tile=s.tile,k=s.k;
@@ -241,8 +300,13 @@ private:
             }
         }
     }
+    InputStats inputStats_;
+    std::array<uint32_t,64> inputEpoch_{};
+    bool broadcast_=false,broadcastPending_=false;
     WeightLookahead lookahead_;
     WeightLookaheadStats lookaheadStats_;
+    SlotStats slotStats_;
+    bool observeSlots_=false;
     uint32_t lookaheadK_=0,lookaheadTile_=0;
     uint64_t lookaheadReady_=0,lookaheadDemand_=0;
     bool lookaheadLive_=false,lookaheadReading_=false;

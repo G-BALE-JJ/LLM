@@ -586,10 +586,10 @@ SFU::SFU(ComponentId_t id, SST::Params& params)
       rowEngineVectorLanes_(params.find<uint32_t>("vector_lanes", 16)),
       vectorOpLanes_(params.find<uint32_t>("vector_op_lanes", 16)),
       vectorReduceLatency_(params.find<uint32_t>("vector_reduce_latency", 4)),
-      vectorRsqrtLatency_(params.find<uint32_t>("vector_rsqrt_latency", 8)),
+      vectorRsqrtLatency_(8),
       rowEngineExpLanes_(params.find<uint32_t>("exp_lanes", 4)),
-      rowEngineExpLatency_(params.find<uint32_t>("exp_latency", 8)),
-      rowEngineReciprocalLatency_(params.find<uint32_t>("reciprocal_latency", 8)),
+      rowEngineExpLatency_(8),
+      rowEngineReciprocalLatency_(8),
       rowEngineContexts_(params.find<uint32_t>("row_contexts", 4)),
       rowEngineScratchpadBytes_(params.find<uint64_t>("scratchpad_bytes", 65536)),
       rowEngineTimebaseTicksPerSecond_(0),
@@ -602,29 +602,39 @@ SFU::SFU(ComponentId_t id, SST::Params& params)
       rowEngineSelfLink_(nullptr)
 {
 
+    const auto timingProfile=params.find<std::string>("sfu_timing_profile","legacy");
+    const bool rtl=rtlSfuTiming(timingProfile);
+    const bool lut=arithmetic_.backend()==SFUNonlinearBackend::Lut;
+    const uint64_t decodeIncrement=lut && !rtl ? SFULut::expDecodeLatency : 0;
+    rowEngineExpLatency_=params.find<uint32_t>("exp_latency",rtl ? 12 : 8)+decodeIncrement;
+    const auto onlineExpLatency=params.find<uint64_t>("online_exp_latency",rtl ? 12 : 8)+decodeIncrement;
+    rowEngineReciprocalLatency_=params.find<uint32_t>("reciprocal_latency",rtl ? 5 : 8);
+    vectorRsqrtLatency_=params.find<uint32_t>("vector_rsqrt_latency",rtl ? 5 : 8);
+    siluDirectLatency_=params.find<uint64_t>("silu_direct_latency",rtl ? 12 : 3);
+    siluDirectII_=params.find<uint64_t>("silu_direct_ii",1);
+    if (rtl && (!lut || rowEngineExpLatency_!=12 || onlineExpLatency!=12))
+        output_.fatal(CALL_INFO,-1,"rtl_v1 requires LUT EXP and online EXP with effective latency 12 cycles\n");
     const uint32_t pipelineQueueDepth =
         params.find<uint32_t>("pipeline_queue_depth", 16);
     vectorOpPipeline_.configure(
-        params.find<uint64_t>("vector_op_latency", 3),
+        params.find<uint64_t>("vector_op_latency", rtl ? 9 : 3),
         params.find<uint64_t>("vector_op_ii", 1), pipelineQueueDepth);
     scalePipeline_.configure(
-        params.find<uint64_t>("scale_latency", 3),
+        params.find<uint64_t>("scale_latency", rtl ? 9 : 3),
         params.find<uint64_t>("scale_ii", 1), pipelineQueueDepth);
     maxComparePipeline_.configure(
-        params.find<uint64_t>("max_compare_latency", 1),
+        params.find<uint64_t>("max_compare_latency", rtl ? 3 : 1),
         params.find<uint64_t>("max_compare_ii", 1), pipelineQueueDepth);
     maxReductionPipeline_.configure(
         params.find<uint64_t>("max_reduction_latency", 4),
         params.find<uint64_t>("max_reduction_ii", 1), pipelineQueueDepth);
     reciprocalLanes_ = params.find<uint32_t>("reciprocal_lanes", 16);
-    const bool lut = arithmetic_.backend()==SFUNonlinearBackend::Lut;
     const uint32_t expPorts=params.find<uint32_t>("lut_exp_ports",1);
     const uint32_t rcpPorts=params.find<uint32_t>("lut_reciprocal_ports",1);
     if(lut && (expPorts!=1 || rcpPorts!=1))
         output_.fatal(CALL_INFO,-1,"Each function ROM must have exactly one read port per special bank\n");
     const uint64_t expII=params.find<uint64_t>("exp_ii",1);
     const uint64_t rcpII=params.find<uint64_t>("reciprocal_ii",1);
-    if(lut) rowEngineExpLatency_+=SFULut::expDecodeLatency;
     const uint64_t logicalBytes=lut ? SFULut::expBytes+SFULut::reciprocalBytes+SFULut::sqrtBytes+SFULut::siluBytes : 0;
     const uint64_t romBanks=params.find<uint32_t>("special_replicas",1)*params.find<uint32_t>("execution_replicas",1);
     const uint64_t replicatedBytes=logicalBytes*romBanks;
@@ -634,7 +644,7 @@ SFU::SFU(ComponentId_t id, SST::Params& params)
         " exp_decode_cycles=%" PRIu64 " exp_latency_cycles=%u\n",
         coreId_,arithmetic_.backendName(),lut ? SFULut::implementation : "libm",
         logicalBytes,lut ? SFULut::siluBytes : 0,replicatedBytes,romBanks,expII,rcpII,
-        lut ? SFULut::expDecodeLatency : uint64_t{0},rowEngineExpLatency_);
+        rtl ? uint64_t{3} : decodeIncrement,rowEngineExpLatency_);
     expPipeline_.configure(
         rowEngineExpLatency_, expII,
         pipelineQueueDepth);
@@ -642,22 +652,22 @@ SFU::SFU(ComponentId_t id, SST::Params& params)
         params.find<uint64_t>("sum_reduction_latency", 8),
         params.find<uint64_t>("sum_reduction_ii", 1), pipelineQueueDepth);
     onlineMaxPipeline_.configure(
-        params.find<uint64_t>("online_max_latency", 1),
+        params.find<uint64_t>("online_max_latency", rtl ? 3 : 1),
         params.find<uint64_t>("online_max_ii", 1), pipelineQueueDepth);
     onlineExpPipeline_.configure(
-        params.find<uint64_t>("online_exp_latency", 8)+(lut ? SFULut::expDecodeLatency : 0),
+        onlineExpLatency,
         params.find<uint64_t>("online_exp_ii", 1), pipelineQueueDepth);
     onlineMulPipeline_.configure(
-        params.find<uint64_t>("online_mul_latency", 3),
+        params.find<uint64_t>("online_mul_latency", rtl ? 9 : 3),
         params.find<uint64_t>("online_mul_ii", 1), pipelineQueueDepth);
     onlineAddPipeline_.configure(
-        params.find<uint64_t>("online_add_latency", 3),
+        params.find<uint64_t>("online_add_latency", rtl ? 9 : 3),
         params.find<uint64_t>("online_add_ii", 1), pipelineQueueDepth);
     reciprocalPipeline_.configure(
         rowEngineReciprocalLatency_,
         rcpII, pipelineQueueDepth);
     normalizePipeline_.configure(
-        params.find<uint64_t>("normalize_vector_latency", 3),
+        params.find<uint64_t>("normalize_vector_latency", rtl ? 9 : 3),
         params.find<uint64_t>("normalize_vector_ii", 1), pipelineQueueDepth);
     tileStreamEnable_ = params.find<bool>("tile_stream_enable", true);
     tileStreamBytesPerCycle_ =
@@ -724,16 +734,36 @@ SFU::SFU(ComponentId_t id, SST::Params& params)
     normTreeReduction_ = reductionOrder == "tree";
     rowReductionPipeline_.configure(vectorReduceLatency_, params.find<uint64_t>("vector_reduce_ii", 1), pipelineQueueDepth);
     rowRsqrtPipeline_.configure(vectorRsqrtLatency_, params.find<uint64_t>("vector_rsqrt_ii", 1), pipelineQueueDepth);
-    rowDividePipeline_.configure(params.find<uint64_t>("vector_divide_latency",8),params.find<uint64_t>("vector_divide_ii",1),pipelineQueueDepth);
-    rowReadPipeline_.configure(params.find<uint64_t>("vector_buffer_latency", 1), 1, pipelineQueueDepth);
-    rowWritePipeline_.configure(params.find<uint64_t>("vector_buffer_latency", 1), 1, pipelineQueueDepth);
-    for (auto* pipeline : {&rowReductionPipeline_, &rowRsqrtPipeline_, &rowDividePipeline_,
+    // One credit per pipeline stage allows all 18 beats to be in flight.
+    rowDividePipeline_.configure(params.find<uint64_t>("vector_divide_latency",rtl ? 18 : 8),
+        params.find<uint64_t>("vector_divide_ii",1),rtl ? 18 : pipelineQueueDepth);
+    rowReadPipeline_.configure(params.find<uint64_t>("vector_buffer_latency", rtl ? 2 : 1), 1, pipelineQueueDepth);
+    rowWritePipeline_.configure(params.find<uint64_t>("vector_buffer_latency", rtl ? 2 : 1), 1, pipelineQueueDepth);
+    for (auto* pipeline : {&rowReductionPipeline_, &rowRsqrtPipeline_,
          &rowReadPipeline_, &rowWritePipeline_}) pipeline->configureReplicas(executionReplicas_);
     // Only special arithmetic is replicated. Worker ALU, row SRAM ports,
     // contexts, credits, GM and the shared forwarding links remain fixed.
     if (specialReplicas_ > 1)
         for (auto* pipeline : {&expPipeline_, &reciprocalPipeline_,
-             &onlineExpPipeline_, &rowRsqrtPipeline_, &rowDividePipeline_}) pipeline->configureReplicas(specialReplicas_);
+             &onlineExpPipeline_, &rowRsqrtPipeline_}) pipeline->configureReplicas(specialReplicas_);
+    rowDividePipeline_.configureReplicas(rtl ? 1 : specialReplicas_ > 1 ? specialReplicas_ : executionReplicas_);
+    // Revision 2 issues the entire beat in one 16-lane divide pipeline.
+    rowDividePipeline_.serialOperands=false;
+    if (rtl && (executionReplicas_!=1 || specialReplicas_!=4 || expII!=1 ||
+        onlineExpPipeline_.initiationInterval!=1 || rcpII!=1 ||
+        rowRsqrtPipeline_.initiationInterval!=1 || siluDirectLatency_!=12 || siluDirectII_!=1 ||
+        rowEngineReciprocalLatency_!=5 || vectorRsqrtLatency_!=5 ||
+        rowDividePipeline_.latency!=18 || rowDividePipeline_.initiationInterval!=1 || vectorOpLanes_>16))
+        output_.fatal(CALL_INFO,-1,"rtl_v1 physical SFU timing mismatch\n");
+    output_.output("[SFU_TIMING_PROFILE] core=%u sfu_timing_profile=%s exp=%" PRIu64 "/%" PRIu64
+        " online_exp=%" PRIu64 "/%" PRIu64 " exp_lut_increment=%" PRIu64 " silu=%" PRIu64 "/%" PRIu64
+        " rcp=%" PRIu64 "/%" PRIu64 " sqrt=%" PRIu64 "/%" PRIu64 " div=%" PRIu64 "/%" PRIu64
+        " div_replicas=%zu div_scalar=%u special_banks=%u calibration_revision=%u\n",
+        coreId_,timingProfile.c_str(),expPipeline_.latency,expII,onlineExpLatency,
+        onlineExpPipeline_.initiationInterval,decodeIncrement,siluDirectLatency_,siluDirectII_,
+        reciprocalPipeline_.latency,rcpII,rowRsqrtPipeline_.latency,rowRsqrtPipeline_.initiationInterval,
+        rowDividePipeline_.latency,rowDividePipeline_.initiationInterval,rowDividePipeline_.replicaCount(),
+        unsigned(rowDividePipeline_.serialOperands),specialReplicas_,rtl ? 2u : 0u);
     if(lut) {
         auto expRom=std::make_shared<TensorHardwarePipeline::RomPorts>(romBanks);
         expPipeline_.rom=expRom; onlineExpPipeline_.rom=expRom;
@@ -2712,12 +2742,12 @@ void SFU::bindWorkerAlu(WorkerAlu* alu)
         output_.fatal(CALL_INFO,-1,"Worker ALU requires FP16 LUT and one fixed SFU bundle\n");
     workerAlu_=alu;
     rowScheduler_->bindWorkerAlu(alu);
-    siluDirectPipeline_.configure(3,1,16);
+    siluDirectPipeline_.configure(siluDirectLatency_,siluDirectII_,16);
     siluDirectPipeline_.configureReplicas(specialReplicas_);
     siluDirectPipeline_.rom=std::make_shared<TensorHardwarePipeline::RomPorts>(specialReplicas_);
     siluDirectPipeline_.defaultRomReads=rowEngineExpLanes_;
     vectorScheduler_->bindWorkerAlu(alu,&siluDirectPipeline_);
-    output_.output("[WORKER_ALU_BIND] core=%u owner=worker reduction_uses_alu=1 sfufixed=1 silu_direct_rom_lanes=%u silu_latency=3 silu_ii=1\n",coreId_,rowEngineExpLanes_);
+    output_.output("[WORKER_ALU_BIND] core=%u owner=worker reduction_uses_alu=1 sfufixed=1 silu_direct_rom_lanes=%u silu_latency=%" PRIu64 " silu_ii=%" PRIu64 "\n",coreId_,rowEngineExpLanes_,siluDirectLatency_,siluDirectII_);
     output_.output("[WORKER_SPECIAL_POOL] core=%u count=%u exp_lanes_per_bank=%u reciprocal_lanes_per_bank=%u divide_lanes_per_bank=%u root_lanes_per_bank=1 silu_lanes_per_bank=%u buffers_scaled=0 row_ports_scaled=0 links_scaled=0 alu_scaled=0\n",
         coreId_,specialReplicas_,rowEngineExpLanes_,reciprocalLanes_,vectorOpLanes_,rowEngineExpLanes_);
 }

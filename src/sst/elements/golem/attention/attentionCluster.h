@@ -66,7 +66,8 @@ enum class AttentionClusterTrafficClass : uint8_t {
     ProjectionWeights,
     ProjectionInputScatter,
     ProjectionOutput,
-    Count,
+    ProjectionInputBroadcast,
+    Count
 };
 
 inline const char* attentionClusterTrafficClassName(
@@ -97,6 +98,7 @@ inline const char* attentionClusterTrafficClassName(
     case AttentionClusterTrafficClass::OAccumulate: return "o_accumulate";
     case AttentionClusterTrafficClass::ProjectionWeights: return "projection_weights";
     case AttentionClusterTrafficClass::ProjectionInputScatter: return "projection_input_scatter";
+    case AttentionClusterTrafficClass::ProjectionInputBroadcast: return "projection_input_broadcast";
     case AttentionClusterTrafficClass::ProjectionOutput: return "projection_output";
     case AttentionClusterTrafficClass::Count: break;
     }

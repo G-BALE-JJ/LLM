@@ -2,7 +2,9 @@
 
 **论文研究入口**　[多核 Prefill 的 SRAM 规划、LTCM 与 DMA 协同研究路线图](docs/ICCAD_PREFILL_RESEARCH_ZH.md)汇总研究目标、当前进度、阶段验收和实验对照。新纯 Prefill 研究使用单层 Transformer 计算 TTFT。
 
-**最新进展（2026-12-19）**　S1024 统一通过 HBM 供应 LM Head 末行输入后，B5 逐核规划为 4,943,176 cycles，B6 协作规划为 4,964,663 cycles。B6 的 Down 提前 2,013 cycles，完整 TTFT 增加 21,487 cycles（0.435%）。下一轮用固定末行路径的留出输入验证组外争用与最晚回执。[配对报告](docs/PREFILL_V02_FFN_COMMON_LM_ROUTE_20261219_ZH.md) · [逐项数据](experiment/results/ffn_v02_lm_hbm_control_20261219/comparison/contrast.csv)
+**最新进展（2026-12-26）**　M4-ALIGN-03B 的 8 组 Prefill + Decode 全部逐位通过，S512 纯 Prefill 保持 3,102,866 cycles。S1024 单头修复消除 2,001,792 字节 Decode 冗余写回。四头 GQA 共享面板将 KV 逻辑和物理读均减少 75%，平均 TPOT 较同构建 B0 缩短 3.75%。四头 Attention 活跃跨度较单头增加 22,020 cycles。 [实验报告](docs/m4_align03b_20261226/DECODE_GQA_PANEL_REPORT_ZH.md) · [逐组数据](docs/m4_align03b_20261226/decode_gqa_and_fix_comparison.csv)
+
+**S1024 LM 输入进展（2026-12-19）**　S1024 统一通过 HBM 供应 LM Head 末行输入后，B5 逐核规划为 4,943,176 cycles，B6 协作规划为 4,964,663 cycles。B6 的 Down 提前 2,013 cycles，完整 TTFT 增加 21,487 cycles（0.435%）。下一轮用固定末行路径的留出输入验证组外争用与最晚回执。[配对报告](docs/PREFILL_V02_FFN_COMMON_LM_ROUTE_20261219_ZH.md) · [逐项数据](experiment/results/ffn_v02_lm_hbm_control_20261219/comparison/contrast.csv)
 
 **TileMC v0.2 单层进展（2026-12-18）**　[新基线](docs/PREFILL_PROJECTION_BASELINE_20261218_ZH.md)使用 FP16 包、FP32 部分和以及按有效 K 计算的 Projection 时序。[77 次配对实验](docs/PREFILL_V02_PIPELINE_20261218_ZH.md)中，标准管理器下静态布局加紧凑页对齐在七形状上均改善，完整 TTFT 几何平均降低 9.75%。[逐组数据](docs/PREFILL_V02_RUNS_20261218.csv)和[实验入口](experiment/static_prefill/v02_matrix.py)保留原标准排程作为对照。
 

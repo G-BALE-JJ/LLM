@@ -424,7 +424,10 @@ public:
             operandBank >= operandContextBanks ||
             (trafficClass != AttentionClusterTrafficClass::QkQPair &&
              trafficClass != AttentionClusterTrafficClass::PvPInput &&
-             trafficClass != AttentionClusterTrafficClass::SequentialPvInput) ||
+             trafficClass != AttentionClusterTrafficClass::SequentialPvInput &&
+             trafficClass != AttentionClusterTrafficClass::ProjectionInputBroadcast) ||
+            (trafficClass == AttentionClusterTrafficClass::ProjectionInputBroadcast &&
+             (elemBytes != 2 || input.size() != 64)) ||
             !validQkTopology || !validPvTopology ||
             !validSequentialPvTopology) {
             return false;

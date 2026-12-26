@@ -23,6 +23,8 @@ struct TensorHardwarePipeline {
     };
     std::shared_ptr<RomPorts> rom;
     size_t defaultRomReads = 1;
+    // A vector request may hold several operands for one scalar unit.
+    bool serialOperands = false;
     uint64_t latency = 1;
     uint64_t initiationInterval = 1;
     uint32_t queueDepth = 1;
@@ -73,12 +75,14 @@ struct TensorHardwarePipeline {
     bool reserve(uint64_t now, uint64_t* completionCycle, size_t reads = 0) {
         retire(now);
         const size_t count=reads ? reads : defaultRomReads;
+        const uint64_t serviceGap=serialOperands ? initiationInterval*count :
+            std::max(initiationInterval,rom ? uint64_t(count) : uint64_t{1});
         const auto issueAt=[&](uint64_t next,size_t bank) {
             return std::max(std::max(now,next),rom ? rom->nextRead.at(bank) : uint64_t{0});
         };
         const auto consume=[&](uint64_t issue,size_t bank) {
             if(rom){rom->nextRead.at(bank)=issue+count;rom->reads.at(bank)+=count;}
-            return issue+latency+(rom ? count-1 : 0);
+            return issue+latency+(serialOperands ? (count-1)*initiationInterval : rom ? count-1 : 0);
         };
         if (!replicas.empty()) {
             auto chosen = replicas.end();
@@ -90,7 +94,7 @@ struct TensorHardwarePipeline {
             const auto issue = issueAt(chosen->nextIssue,bank);
             lastReservationIssue = issue;
             *completionCycle = consume(issue,bank);
-            chosen->nextIssue = issue + std::max(initiationInterval,rom ? uint64_t(count) : uint64_t{1});
+            chosen->nextIssue = issue + serviceGap;
             chosen->completions.push_back(*completionCycle); ++chosen->accepted;
             lastReplica = size_t(chosen - replicas.begin());
             nextIssueCycle = UINT64_MAX;
@@ -109,7 +113,7 @@ struct TensorHardwarePipeline {
         const uint64_t issue = issueAt(nextIssueCycle,0);
         lastReservationIssue = issue;
         *completionCycle = consume(issue,0);
-        nextIssueCycle = issue + std::max(initiationInterval,rom ? uint64_t(count) : uint64_t{1});
+        nextIssueCycle = issue + serviceGap;
         completionCycles.push_back(*completionCycle);
         ++acceptedTokens;
         issueWaitCycles += issue - now;

@@ -5,7 +5,7 @@ from pathlib import Path
 import sys
 import sst
 sys.path.insert(0,str(Path(__file__).resolve().parent))
-from architecture import TE_PARAMS, SFU_PARAMS, LTCM_LAYOUT, NETWORK_BANDWIDTH, projection_tu_params
+from architecture import TE_PARAMS, sfu_profile_params, worker_alu_profile_params, LTCM_LAYOUT, NETWORK_BANDWIDTH, projection_tu_params
 
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/'test/golem/architecture'))
@@ -15,6 +15,8 @@ path=Path(os.environ['HYBRID_PROGRAM']).parent
 from persistent_policy import parameters
 manifest=json.loads((path/'manifest.json').read_text())
 config=manifest['config']
+sfu_profile=os.environ.get('HYBRID_SFU_TIMING_PROFILE',config.get('sfu_timing_profile','legacy'))
+sfu_params=sfu_profile_params(sfu_profile)
 if config.get('ltcm_prefill_a_overlap', False):
     raise ValueError('ltcm_prefill_a_overlap was withdrawn: the extra A gathering buffer had no modeled hardware allocation')
 if config.get('ltcm_direct_packed_weights', False):
@@ -35,6 +37,12 @@ noc=MeshNoCBuilder(width,6,local_ports=1,link_bw=bw,xbar_bw=xbar_bw,flit_size='7
                    verify_topology=False).build()
 c=sst.Component('hybrid_request','hybrid.Driver')
 c.addParams(parameters(manifest))
+c.addParams(worker_alu_profile_params(sfu_profile))
+if config.get('phase_aware_mixed'):
+    c.addParams({'phase_aware_mixed':1,
+                 'gemv_input_broadcast':int(config.get('gemv_input_broadcast',False)),
+                 'decode_residency':int(config.get('decode_residency',False)),
+                 'decode_gqa_panel':int(config.get('decode_gqa_panel',False))})
 c.addParam('ltcm_direct_replicas',int(config.get('ltcm_direct_replicas',False)))
 c.addParam('ltcm_early_second_window',int(config.get('ltcm_early_second_window',False)))
 c.addParam('ltcm_protect_dma_window',int(config.get('ltcm_protect_dma_window',False)))
@@ -43,6 +51,7 @@ c.addParams({'attention_task_completion':int(config.get('attention_task_completi
 c.addParams({'managers':count,'program':os.environ['HYBRID_PROGRAM'],
              'output':os.environ['HYBRID_OUTPUT'],'trace':os.environ['HYBRID_TRACE'],
              'events':str(path/'events.csv'),'real_network':1,'dynamic_ltcm':int(bool(config.get('ltcm_segments'))),
+             'ltcm_slot_reuse_enable':int(config.get('ltcm_slot_reuse_enable',False)),
              'ltcm_verify_frames':int(config.get('ltcm_verify_frames', False)),
              'ltcm_ffn_admission':config.get('ltcm_ffn_admission','off'),
              'ltcm_projection_groups':int(config.get('ltcm_projection_groups',False)),
@@ -94,6 +103,7 @@ c.addParams({'managers':count,'program':os.environ['HYBRID_PROGRAM'],
              'ltcm_dma_landing_reuse':int(config.get('ltcm_dma_landing_reuse',False)),
              'ltcm_attention_admission':config.get('ltcm_attention_admission','off'),
              'ltcm_attention_directory_headroom':config.get('ltcm_attention_directory_headroom',16),
+             **({'ltcm_kv_cache_slots':int(config['ltcm_kv_cache_slots'])} if 'ltcm_kv_cache_slots' in config else {}),
              'ltcm_attention_retry_cycles':config.get('ltcm_attention_retry_cycles',64),
              'ltcm_timeline':int(config.get('ltcm_timeline',False)),
              'ltcm_worker_release':int(config.get('ltcm_worker_release', False)),
@@ -129,6 +139,7 @@ for w in range(workers):
                            'directory_entries': config.get('ltcm_directory_entries', 64),
                            'length_encoding': config.get('ltcm_length_encoding', 'bytes'),
                            'rtl_timing': int(config.get('ltcm_rtl_timing', True)),
+                           'slot_reuse_enable': int(config.get('ltcm_slot_reuse_enable', False)),
                            'rtl_mode_fixed_interval': int(config.get('ltcm_mode_fixed_interval', False)),
                            'rtl_direct': int(config.get('ltcm_rtl_direct', False)),
                            **({'rtl_stream': int(config['ltcm_rtl_stream'])} if 'ltcm_rtl_stream' in config else {}),
@@ -148,11 +159,11 @@ for w in range(workers):
     sf.addParams({'verbose':0,'core_id':w,'active_worker_cores':workers,
                   'internal_precision':'fp16','nonlinear_backend':'lut','norm_reduction':'tree'})
 
-    sf.addParams(SFU_PARAMS)
+    sf.addParams(sfu_params)
     sf.addParams({'math_interleaving':int(os.environ.get('HYBRID_SFU_MATH_INTERLEAVING','0'))})
     # Scheduling experiments preserve the physical row banks and execution units.
-    sf.addParams({'norm_admission_gap_cycles':int(os.environ.get('HYBRID_NORM_ADMISSION_GAP',str(SFU_PARAMS['norm_admission_gap_cycles']))),
-                  'norm_active_rows':int(os.environ.get('HYBRID_NORM_ACTIVE_ROWS',str(SFU_PARAMS['norm_active_rows'])))})
+    sf.addParams({'norm_admission_gap_cycles':int(os.environ.get('HYBRID_NORM_ADMISSION_GAP',str(sfu_params['norm_admission_gap_cycles']))),
+                  'norm_active_rows':int(os.environ.get('HYBRID_NORM_ACTIVE_ROWS',str(sfu_params['norm_active_rows'])))})
 
 for node in range(4):
     start=node*node_bytes;end=start+node_bytes-1

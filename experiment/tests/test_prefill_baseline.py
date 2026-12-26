@@ -26,8 +26,8 @@ RETIRED_KEYS = ('ltcm_dma_landing_pool', 'ltcm_down_prefetch', 'ltcm_down_releas
 
 class PrefillBaselineTests(unittest.TestCase):
     def test_standard_entry_applies_selected_policy_and_resets_old_overrides(self):
-        for decode in (0, 1):
-            with self.subTest(decode=decode), tempfile.TemporaryDirectory() as temp:
+        for decode, compact in ((0, False), (0, True), (1, True)):
+            with self.subTest(decode=decode, compact=compact), tempfile.TemporaryDirectory() as temp:
                 source, output = Path(temp), Path(temp) / 'run'
                 (source / 'manifest.json').write_text(json.dumps(
                     {'config': {'prompt': 1024, 'decode': decode, 'layers': 2 if decode else 1,
@@ -35,6 +35,7 @@ class PrefillBaselineTests(unittest.TestCase):
                 program = SimpleNamespace(config=dict.fromkeys(RETIRED_KEYS, True))
 
                 def finish(_program, path, **_kwargs):
+                    self.assertEqual(_kwargs['compact_hbm'], compact)
                     path.mkdir()
                     return dict(passed=True, bitwise_tensors=1, cache_exact=True,
                                 total_cycles=1, architecture_audit='PASS')
@@ -44,8 +45,11 @@ class PrefillBaselineTests(unittest.TestCase):
                      patch.object(prefill_optimized, 'tile_ffn_producers'), \
                      patch.object(prefill_optimized, 'run_prepared', side_effect=finish), \
                      contextlib.redirect_stdout(io.StringIO()):
-                    prefill_optimized.main(['--prompt', '1024', '--decode', str(decode),
-                                            '--source', str(source), '--out', str(output)])
+                    args = ['--prompt', '1024', '--decode', str(decode),
+                            '--source', str(source), '--out', str(output)]
+                    if compact:
+                        args.append('--compact-hbm')
+                    prefill_optimized.main(args)
                 if decode:
                     self.assertEqual(program.config['ltcm_policy'], 'fixed')
                     self.assertFalse(program.config.get('ltcm_down_b_read_order', False))

@@ -12,7 +12,7 @@ from dataflow_plan import plan
 from scheduling import partition_n, split_n
 
 class Replay:
- def __init__(self,source,pipeline=False,coalesce=False,prefill=False,preserve_owner=False,packed_weights=False,retain_prefill_input=False,prefill_n_split=False,exact_dependencies=False):
+ def __init__(self,source,pipeline=False,coalesce=False,prefill=False,preserve_owner=False,packed_weights=False,retain_prefill_input=False,prefill_n_split=False,exact_dependencies=False,phase_aware_mixed=False):
   self.source=Path(source).resolve();self.manifest=json.loads((self.source/'manifest.json').read_text())
   self.config=dict(self.manifest['config'],gemv_pipeline=pipeline,gemv_coalesce=coalesce,prefill_single_row_n=prefill,prefill_preserve_owner=preserve_owner)
   if packed_weights and self.config.get('packed_weights'):raise ValueError('source weights are already packed')
@@ -52,7 +52,7 @@ class Replay:
    else:
     for old in group:
      t=old.copy();t[0]+=shift
-     if pipeline and t[2]==1 and t[3]==1 and t[31]:t[31]=13 if coalesce else 5
+     if pipeline and not phase_aware_mixed and t[2]==1 and t[3]==1 and t[31]:t[31]=13 if coalesce else 5
      self.tasks.append(t)
   if prefill_n_split:
    self.tasks=split_n(self.tasks,self.workers)

@@ -393,6 +393,9 @@ public:
 
     SST_ELI_DOCUMENT_PARAMS(
         {"core_id", "Owning core id", "0"},
+        {"sfu_timing_profile", "Timing profile: legacy or rtl_v1", "legacy"},
+        {"silu_direct_latency", "Direct SiLU latency in cycles", "3"},
+        {"silu_direct_ii", "Direct SiLU initiation interval", "1"},
         {"execution_replicas", "Pooled physical SFU execution bundles; per-bank width/latency unchanged", "1"},
         {"special_replicas", "Independent special-function banks only; no ALU/storage/port replication; requires worker ALU", "1"},
         {"active_worker_cores", "Number of active worker cores", "1"},
@@ -910,6 +913,7 @@ private:
     bool attentionReductionOverlap_ = false;
     uint64_t attentionEmptyCommandsElided_ = 0;
     WorkerAlu* workerAlu_ = nullptr;
+    uint64_t siluDirectLatency_=3, siluDirectII_=1;
     TensorHardwarePipeline siluDirectPipeline_;
     std::unique_ptr<SFUVectorPipeline> vectorScheduler_;
     std::unique_ptr<SFURowPipeline> rowScheduler_;

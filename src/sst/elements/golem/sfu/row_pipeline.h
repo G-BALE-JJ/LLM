@@ -242,7 +242,7 @@ public:
                         auto& special=b.special[b.micro];
                         const size_t inputs=&resource==&rsqrt_?1:2;
                         if(!alu_->special(resource,b.count,inputs,now,special,done)) {++resourceBackpressure;continue;}
-                    } else if (!resource.reserve(now, &done)) { ++resourceBackpressure; ++portWaitCycles[pi]; continue; }
+                    } else if (!resource.reserve(now, &done, resource.serialOperands ? b.count : 0)) { ++resourceBackpressure; ++portWaitCycles[pi]; continue; }
                 }
                 const bool dag=alu_ && alu_->cfg.dependencySchedule && port==Port::Compute;
                 if(dag)b.issuedMask|=uint16_t(1u<<b.micro);

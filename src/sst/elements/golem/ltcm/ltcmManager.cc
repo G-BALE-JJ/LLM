@@ -7,6 +7,7 @@ namespace SST::Golem {
 
 LTCMPageManager::LTCMPageManager(ComponentId_t id, Params& params)
     : LTCMManager(id, params), pageBytes_(params.find<size_t>("page_bytes", pageBytes)),
+      reuseEnabled_(params.find<bool>("slot_reuse_enable", false)),
       maxSegments_(params.find<unsigned>("max_segments", 8)),
       fastSingleFrame_(params.find<int>("fast_single_frame", 1) != 0),
       rtlTiming_(params.find<bool>("rtl_timing", true)),
@@ -36,6 +37,10 @@ LTCMPageManager::LTCMPageManager(ComponentId_t id, Params& params)
                                     "4 KiB with 72 entries and 4 segments, or 2 KiB with 96 entries and 4 segments, "
                                     "with exact bounds, "
                                     "fast single-frame allocation, and 64 pins");
+    if (reuseEnabled_ && (!rtlTiming_ || !stream_ || !singlePageCommit_ ||
+                          entries != 72 || maxSegments_ != 4 || pageBytes_ != pageBytes))
+        throw std::invalid_argument("Slot reuse requires calibrated 72x4x4KiB stream+commit");
+    leaseDirectory_.fill(-1);
     frames_ = capacity / pageBytes_;
     for (size_t frame = 0; frame < frames_; ++frame) usableFrames_.set(frame);
     for (size_t value = entries - 1; value; value >>= 1) ++slotBits_;
@@ -65,7 +70,7 @@ void LTCMPageManager::setLength(Object& object, size_t bytes) const
 LTCMManager::ReserveResult LTCMPageManager::reserveDetailed(
     const std::vector<Request>& requests, size_t pageHeadroom, size_t directoryHeadroom,
     std::vector<uint64_t>& handles, uint64_t& grantCycle,
-    const std::vector<Request>& progress, Progress mode)
+    const std::vector<Request>& progress, Progress mode, size_t minimumPages)
 {
     const bool claimProgress = mode == Progress::Claim;
     handles.clear();
@@ -76,11 +81,20 @@ LTCMManager::ReserveResult LTCMPageManager::reserveDetailed(
     const auto requestCount = requests.size() + progress.size();
     if (rtlTiming_ && requestCount > 16)
         throw std::invalid_argument("LTCM RTL descriptor transaction exceeds 16 requests");
+    const bool leaseBatch = std::any_of(requests.begin(), requests.end(),
+                                       [](const Request& r) { return r.lease >= 0; });
+    if (leaseBatch && (!reuseEnabled_ || mode != Progress::Check))
+        return ReserveResult::Invalid;
     std::bitset<maxSlots> extending;
     for (const auto& request : requests) {
         if (!request.extendHandle) continue;
         const auto* existing = lookup(request.extendHandle);
         const auto directory = slot(request.extendHandle);
+        if (reuseEnabled_ && existing && existing->lease >= 0) {
+            grantCycle = cycle_ + 8;
+            allocationAvailable_ = grantCycle + 1;
+            return ReserveResult::Invalid;
+        }
         if (!existing || (request.extendHandle & offsetMask) || existing->closing ||
                 extending.test(directory) || mode != Progress::Check || request.use != Use::Output ||
                 existing->use != Use::Output || logicalBytes(*existing) % pageBytes_ ||
@@ -95,7 +109,10 @@ LTCMManager::ReserveResult LTCMPageManager::reserveDetailed(
     }
     const auto protectedEntries = claimProgress ? 0 : progressEntries_;
     if (claimProgress && borrowedFrames_) {
-        if (rtlTiming_) allocationAvailable_ = cycle_ + (split_ ? 3 : interval_);
+        if (rtlTiming_) {
+            allocationAvailable_ = cycle_ + (split_ ? 3 : interval_);
+            if (reuseEnabled_) grantCycle = allocationAvailable_ - 1;
+        }
         ++capacityMisses_;
         return ReserveResult::Pages;
     }
@@ -109,24 +126,43 @@ LTCMManager::ReserveResult LTCMPageManager::reserveDetailed(
         [](const Object& object) { return object.count != 0; });
     // Headroom prevents opportunistic objects from consuming the directory
     // entries required for already admitted work and DMA progress.
-    if (usedSlots + newEntries + progress.size() + protectedEntries + directoryHeadroom > slots) {
+    const auto directoryNeed = usedSlots + newEntries + progress.size() + protectedEntries + directoryHeadroom;
+    if (!leaseBatch && directoryNeed > slots) {
         if (rtlTiming_) allocationAvailable_ = cycle_ + (split_ ? 3 : interval_);
         if (usedSlots + newEntries > slots) directoryLimit_ = DirectoryLimit::Physical;
         else if (usedSlots + newEntries + progress.size() + protectedEntries > slots) directoryLimit_ = DirectoryLimit::Workspace;
         else directoryLimit_ = DirectoryLimit::Headroom;
         ++directoryMisses_;
+        if (reuseEnabled_) grantCycle = allocationAvailable_ - 1;
+        if (reuseEnabled_) {
+            evictionPending_ = true;
+            evictionStart_ = grantCycle;
+        }
         return ReserveResult::Directory;
+    }
+    if (reuseEnabled_ && !leaseBatch && !claimProgress && minimumPages &&
+        occupied_ + progressFrames_.count() - borrowedFrames_ + minimumPages + pageHeadroom > frames_) {
+        grantCycle = cycle_ + 2;
+        allocationAvailable_ = grantCycle + 1;
+        evictionPending_ = true;
+        evictionStart_ = grantCycle;
+        ++capacityMisses_;
+        return ReserveResult::Pages;
     }
     auto trial = claimProgress ? usableFrames_ & ~progressFrames_ : busy_ | progressFrames_;
     auto candidate = trial;
     auto loans = busy_ & progressFrames_;
     std::array<Object, maxSlots> grants{};
     std::array<unsigned, maxSlots> directories{};
+    std::bitset<leaseEntries> seenLeases;
+    std::bitset<maxSlots> hits;
+    size_t hitCount = 0;
     unsigned next = 0;
     // Split header consumes three edges including the request handshake.
     uint64_t cost = split_ ? 2 : 0;
     auto reject = [&](ReserveResult result) {
         allocatorBusyCycles_ += std::max<uint64_t>(1, latency(cost));
+        if (reuseEnabled_) grantCycle = cycle_ + latency(cost);
         allocationAvailable_ = cycle_ + (rtlTiming_ ? latency(cost) + 1 : std::max<uint64_t>(1, cost));
         return result;
     };
@@ -137,6 +173,28 @@ LTCMManager::ReserveResult LTCMPageManager::reserveDetailed(
         const bool trialOnly = index >= requests.size();
         if (index == requests.size()) candidate = trial;
         const auto& request = trialOnly ? progress[index - requests.size()] : requests[index];
+        if (request.lease >= 0) {
+            if (!leaseBatch || trialOnly || size_t(request.lease) >= leaseEntries ||
+                request.extendHandle || request.borrow || request.use == Use::DMA || request.use == Use::KV ||
+                !request.bytes || request.bytes > capacity || !request.segments ||
+                seenLeases.test(request.lease))
+                return reject(ReserveResult::Invalid);
+            seenLeases.set(request.lease);
+            const auto directory = leaseDirectory_[request.lease];
+            if (directory >= 0) {
+                cost += 3 + 3 + 3; // REUSE_READ, REUSE_CHECK, REUSE_RECORD.
+                const auto& object = objects_[directory];
+                if (!object.closing || object.pins || object.retireAfter > cycle_ + cost - 6 ||
+                    logicalBytes(object) != request.bytes || object.use != request.use ||
+                    object.count > request.segments ||
+                    object.generation == ((uint64_t{1} << (63-offsetBits-slotBits_))-1))
+                    return reject(ReserveResult::Invalid);
+                directories[index] = directory;
+                hits.set(index);
+                ++hitCount;
+                continue;
+            }
+        }
         const auto* extended = !trialOnly && request.extendHandle ? lookup(request.extendHandle) : nullptr;
         if (!request.bytes || request.bytes > capacity || !request.segments ||
                 (request.extendHandle && !extended) ||
@@ -158,7 +216,12 @@ LTCMManager::ReserveResult LTCMPageManager::reserveDetailed(
         if ((request.borrow && pending > progressFrames_.count() - loans.count()) ||
                 trial.count() + (request.borrow ? 0 : pending) + (claimProgress ? 0 : pageHeadroom) > frames_) {
             ++capacityMisses_;
-            return reject(ReserveResult::Pages);
+            const auto result = reject(ReserveResult::Pages);
+            if (reuseEnabled_ && !leaseBatch && requestCount == 1) {
+                evictionPending_ = true;
+                evictionStart_ = grantCycle;
+            }
+            return result;
         }
         std::array<Run, 8> largest{};
         Run contiguous;
@@ -231,7 +294,18 @@ LTCMManager::ReserveResult LTCMPageManager::reserveDetailed(
     // The hardware has already selected the first free frame and slot when
     // validation completes. Account for the header and descriptor only.
     const auto& first = requests.front();
-    const bool single = requestCount == 1 && mode == Progress::Check &&
+    if (leaseBatch) {
+        cost += 3; // REUSE_LIMIT applies directory pressure to physical misses only.
+        if (directoryNeed > slots + hitCount) {
+            ++directoryMisses_;
+            if (usedSlots + newEntries - hitCount > slots) directoryLimit_ = DirectoryLimit::Physical;
+            else if (usedSlots + newEntries - hitCount + progress.size() + protectedEntries > slots)
+                directoryLimit_ = DirectoryLimit::Workspace;
+            else directoryLimit_ = DirectoryLimit::Headroom;
+            return reject(ReserveResult::Directory);
+        }
+    }
+    const bool single = !leaseBatch && requestCount == 1 && mode == Progress::Check &&
                         !first.extendHandle && !first.borrow && first.bytes <= pageBytes_;
     if (singlePageCommit_ && single) cost = 2 + 6;
     else if (rtlTiming_) cost += split_ ? 3 * requests.size() + 2 : requests.size() + 1;
@@ -253,6 +327,17 @@ LTCMManager::ReserveResult LTCMPageManager::reserveDetailed(
         auto& object = objects_[directory];
         const auto& request = requests[i];
         const auto extendHandle = request.extendHandle;
+        if (hits.test(i)) {
+            ++object.generation;
+            object.visible = grantCycle;
+            object.extensionVisible = 0;
+            object.extensionOffset = capacity;
+            object.closing = false;
+            object.parked = false;
+            ++leases_.hits;
+            handles.push_back(makeHandle(directory, object.generation));
+            continue;
+        }
         if (extendHandle) {
             const auto& added = grants[i];
             const auto offset = logicalBytes(object);
@@ -285,6 +370,11 @@ LTCMManager::ReserveResult LTCMPageManager::reserveDetailed(
         object = grants[i];
         object.generation = generation;
         object.visible = grantCycle;
+        object.lease = request.lease;
+        if (object.lease >= 0) {
+            leaseDirectory_[object.lease] = static_cast<int>(directory);
+            ++leases_.cold;
+        }
         handles.push_back(makeHandle(directory, generation));
         liveBytes_ += request.bytes;
         roleFrames_[static_cast<size_t>(object.use)] += (request.bytes + pageBytes_ - 1) / pageBytes_;
@@ -311,7 +401,7 @@ LTCMManager::ReserveResult LTCMPageManager::reserveDetailed(
     borrowedFrames_ = loans.count();
     occupied_ = busy_.count();
     peak_ = std::max(peak_, occupied_);
-    peakDirectoryEntries_ = std::max(peakDirectoryEntries_, usedSlots + newEntries);
+    peakDirectoryEntries_ = std::max(peakDirectoryEntries_, usedSlots + newEntries - hitCount);
     return ReserveResult::Granted;
 }
 
@@ -327,7 +417,7 @@ LTCMManager::Available LTCMPageManager::available() const
 bool LTCMPageManager::hasReclaimableObject() const
 {
     return std::any_of(objects_.begin(), objects_.end(),
-        [](const Object& object) { return object.closing && !object.pins; });
+        [](const Object& object) { return object.closing && !object.pins && object.lease < 0; });
 }
 
 const LTCMPageManager::Object* LTCMPageManager::lookup(uint64_t handle) const
@@ -459,8 +549,10 @@ void LTCMPageManager::unpin(uint64_t handle)
     --object.pins;
     if (!stagedCompletion()) --inFlight_;
     else releaseAt_[releaseWrite_++ % ports_] = available;
-    if (object.closing && !object.pins)
-        nextSelection_ = std::min(nextSelection_, object.retireAfter);
+    if (object.closing && !object.pins) {
+        if (object.lease >= 0) nextLeasePark_ = std::min(nextLeasePark_, object.retireAfter);
+        else nextSelection_ = std::min(nextSelection_, object.retireAfter);
+    }
 }
 
 void LTCMPageManager::close(uint64_t handle)
@@ -468,10 +560,82 @@ void LTCMPageManager::close(uint64_t handle)
     auto& object = checked(handle);
     if (object.closing || (handle & offsetMask)) throw std::logic_error("Duplicate LTCM close");
     object.retireAfter = std::max(object.retireAfter, enqueue(closePort_));
-    if (!object.pins) nextSelection_ = std::min(nextSelection_, object.retireAfter);
+    if (!object.pins) {
+        if (object.lease >= 0) nextLeasePark_ = std::min(nextLeasePark_, object.retireAfter);
+        else nextSelection_ = std::min(nextSelection_, object.retireAfter);
+    }
     object.closing = true;
     if (object.use == Use::DMA) --liveDmaEntries_;
+    if (object.lease < 0) ++closes_;
+}
+
+bool LTCMPageManager::requestWorkspaceDrain()
+{
+    if (!reuseEnabled_ || !canReserve() || hasReclaimableObject()) return false;
+    drainPending_ = true;
+    evictionStart_ = cycle_ + 6;
+    ++leases_.drains;
+    return true;
+}
+
+void LTCMPageManager::expireLease(int directory)
+{
+    auto& object = objects_[directory];
+    leaseDirectory_[object.lease] = -1;
+    object.lease = -1;
     ++closes_;
+    nextSelection_ = std::min(nextSelection_, cycle_ + 1);
+}
+
+void LTCMPageManager::serviceLeases()
+{
+    if (nextLeasePark_ <= cycle_) {
+        nextLeasePark_ = UINT64_MAX;
+        for (const auto directory : leaseDirectory_) {
+            if (directory < 0) continue;
+            auto& object = objects_[directory];
+            if (object.parked || !object.closing || object.pins) continue;
+            if (object.retireAfter > cycle_) nextLeasePark_ = std::min(nextLeasePark_, object.retireAfter);
+            else {
+                object.parked = true;
+                ++leases_.parks;
+            }
+        }
+    }
+    if (!evictionPending_ && !drainPending_ && victim_ < 0) return;
+    if (victim_ >= 0 && !objects_[victim_].count) {
+        victim_ = -1;
+        return; // The retiring owner becomes visible to the victim selector on the next edge.
+    }
+    if (victim_ >= 0 || cycle_ <= evictionStart_) return;
+    bool closed = false, eligible = false;
+    for (const auto directory : leaseDirectory_) {
+        if (directory < 0) continue;
+        const auto& object = objects_[directory];
+        closed |= object.closing;
+        eligible |= object.parked;
+    }
+    if (victimCandidate_ >= 0) {
+        victim_ = victimCandidate_;
+        if (evictionPending_) ++leases_.evictions;
+        evictionPending_ = false;
+        expireLease(victim_);
+        victimCursor_ = 0;
+        victimCandidate_ = indexedLease_ = -1;
+    } else if (evictionPending_ && !eligible && noVictimsSampled_) {
+        evictionPending_ = false;
+        victimCursor_ = 0;
+        indexedLease_ = -1;
+    } else if (drainPending_ && !closed) {
+        drainPending_ = false;
+        victimCursor_ = 0;
+        indexedLease_ = -1;
+    } else {
+        victimCandidate_ = indexedLease_ >= 0 && objects_[indexedLease_].parked ? indexedLease_ : -1;
+        indexedLease_ = leaseDirectory_[victimCursor_];
+        victimCursor_ = (victimCursor_+1) % leaseEntries;
+    }
+    noVictimsSampled_ = !eligible;
 }
 
 void LTCMPageManager::tick(uint64_t cycle)
@@ -483,6 +647,7 @@ void LTCMPageManager::tick(uint64_t cycle)
         roleArea_[i] += (cycle - cycle_) * roleFrames_[i] * pageBytes_;
     cycle_ = cycle;
     reclaimedThisCycle_ = false;
+    if (reuseEnabled_) serviceLeases();
     if (stagedCompletion()) {
         while (releaseRead_ != releaseWrite_ && releaseAt_[releaseRead_ % ports_] <= cycle_) {
             ++releaseRead_;
@@ -493,7 +658,7 @@ void LTCMPageManager::tick(uint64_t cycle)
             nextSelection_ = UINT64_MAX;
             for (size_t i = 0; i < objects_.size(); ++i) {
                 auto& o = objects_[i];
-                if (!o.closing || o.pins) continue;
+                if (!o.closing || o.pins || o.lease >= 0) continue;
                 if (o.retireAfter <= cycle_) {
                     retiringSlot_ = i;
                     retiring_ = true;

@@ -89,6 +89,12 @@ python3 experiment/check.py interface
 `acceptance.json`，真实后端验收写入 `real_acceptance.md` 和 `real_acceptance.json`。
 历次接口验收、真实后端验收和 `adaptive_2d` 利用率对照已归档。
 
+标准入口可加 `--compact-hbm`。逐节点的 HBM 输入和输出以稀疏文件保留，验证时在内存中汇集输出。
+`assembled.json` 记录汇集后的 HBM 镜像摘要，摘要在叠加片上驻留观测前计算。逐位、KV、TTFT 和 TU 验证继续执行。
+依赖 `output.bin` 的下游脚本需要使用默认模式，或通过 `run.collect_hbm(..., sparse=True)` 从节点文件重建该镜像。
+空洞能节省多少磁盘取决于文件系统及写入分布，验证仍需容纳完整逻辑 HBM 镜像的主机内存。
+`--compact-artifacts` 可同时使用，将资源区间轨迹限为 TU 计算区间。
+
 ## 测量边界
 
 真实模式链路为 **GlobalMemory → Merlin Mesh → DirectoryController → MemController → Ramulator2 HBM2E**。

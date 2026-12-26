@@ -65,9 +65,11 @@ def q_views(manifest):
 def parameters(manifest):
     cfg = manifest['config']
     params = options(**{name: cfg.get('persistent_' + name, 0) for name in OPTIONS})
+    mixed_weights_only = (cfg.get('phase_aware_mixed') and 'persistent_weights' in params
+                          and params.keys() == {'persistent_weights'})
     if params and not (cfg.get('ltcm_rtl_direct') and cfg.get('ltcm_unified_sram_admission')
                        and cfg.get('ltcm_dma_landing_reuse') and cfg.get('ltcm_qk_workspace_progress')
-                       and cfg.get('ltcm_policy') == 'segmented' and not cfg.get('decode')):
+                       and cfg.get('ltcm_policy') == 'segmented' and (not cfg.get('decode') or mixed_weights_only)):
         raise ValueError('Persistent Prefill requires direct, protected, segmented pure Prefill')
     if cfg.get('persistent_weights') and any(cfg.get(k) for k in
             ('ltcm_logits_prefetch', 'ltcm_prefill_timed_weight', 'ltcm_prefill_global_lookahead')):

@@ -1,0 +1,54 @@
+{
+  "lm_head_historical_replays": 2,
+  "expected_lm_tasks_per_replay": 128,
+  "panel_unit_context_lengths": [
+    63,
+    64,
+    65,
+    767,
+    768,
+    769
+  ],
+  "verified_cases": 8,
+  "pure_prefill_cycles": 3102866,
+  "pure_prefill_exact_artifacts": [
+    "performance.json",
+    "trace.csv",
+    "trace.csv.tasks.csv",
+    "events.csv",
+    "resident_observed.bin",
+    "assembled.json"
+  ],
+  "pure_prefill_exact_node_hashes": 4,
+  "python_suites": {
+    "experiment": 113,
+    "paper": 20,
+    "scripts": 9,
+    "sweep": 2,
+    "attention": 291,
+    "golem": 37,
+    "operators": 214
+  },
+  "python_tests_passed": 686,
+  "gemv_epochs": 4,
+  "frozen_assets": {
+    "registered_files": 281,
+    "allocated_bytes": 19177746432,
+    "sha256_matches": 281,
+    "symlinks": 0,
+    "external_hardlinks": 0,
+    "registry_sha256": "6003b2b579b4cd14ac3e758eddb86967ab115913e9e209555c6d95b5d92b7317"
+  },
+  "bytes_used": 15315730432,
+  "byte_budget": 17179869184,
+  "library_sha256": {
+    "libdramsim3.so": "e764f95e593b7f7daede41a7b7358ed85aa9ce688987f3e0b92a629a63e0e9f0",
+    "libgolem.so": "addda930530f945bb8e6190c37a058648f3246f5abee6fad2bd06b4403ca1fac",
+    "libmemHierarchy.so": "50d65d540fea162602566e069fc918bbb5c60e861fa298d0bb99e8fa2a976d68",
+    "libhybrid.so": "37dcc5990cc0ef45b53bb223273c769b9adb86ea43399f0dee6bda3a70a46cc4",
+    "libramulator.so": "fef846559f3e83166d419aea912eb1fd3ed200fec79838ef0754cff0f6f15fc1",
+    "libreference_gemm.so": "05b3fbb6bcee531a0f0c4e6099dcf643d55f7e3037ad933b05d1eeac5313a195",
+    "libmerlin.so": "ecb2656e1f0d687cd508f6ab176e05fd80f419b6bfa5f3c74f5869cb7d3b9bfb"
+  },
+  "candidate_runtime_source_hashes_matched": 113
+}

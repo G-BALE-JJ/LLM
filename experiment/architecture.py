@@ -20,6 +20,51 @@ CONTRACT = dict(version='hybrid-te-sfu-v5-20261109',tu_per_worker=64,
                 rounding='rne',subnormals='gradual',extra_payload_fifo_bytes=0,
                 extra_memory_ports=0,latency_basis='architectural_assumption')
 
+SFU_PROFILES = ('legacy', 'rtl_v1')
+
+
+def sfu_profile_params(profile='legacy'):
+    """Return SFU settings for the selected physical operator timing."""
+    if profile == 'legacy':
+        return dict(SFU_PARAMS)
+    if profile != 'rtl_v1':
+        raise ValueError(f'Unknown SFU timing profile {profile!r}')
+    return dict(SFU_PARAMS, sfu_timing_profile=profile,
+                exp_latency=12, online_exp_latency=12, exp_ii=1, online_exp_ii=1,
+                silu_direct_latency=12, silu_direct_ii=1,
+                reciprocal_latency=5, reciprocal_ii=1, vector_rsqrt_latency=5, vector_rsqrt_ii=1,
+                vector_divide_latency=18, vector_divide_ii=1,
+                vector_op_latency=9, scale_latency=9, online_mul_latency=9,
+                online_add_latency=9, normalize_vector_latency=9,
+                max_compare_latency=3, online_max_latency=3, vector_buffer_latency=2,
+                vector_op_ii=1, scale_ii=1, online_mul_ii=1, online_add_ii=1,
+                normalize_vector_ii=1, max_compare_ii=1, online_max_ii=1)
+
+
+def worker_alu_profile_params(profile='legacy'):
+    """Provide Driver parameters; omit overrides for existing legacy configs."""
+    if profile == 'legacy':
+        return {}
+    if profile != 'rtl_v1':
+        raise ValueError(f'Unknown SFU timing profile {profile!r}')
+    params = dict(sfu_timing_profile=profile, worker_alu_lanes=32,
+                  worker_alu_issue_width=32, worker_alu_read_operands=96,
+                  worker_alu_write_results=32, worker_alu_ii=1,
+                  worker_alu_to_sfu_bpc=256, worker_alu_from_sfu_bpc=256)
+    params.update({f'worker_alu_latency_{op}': 9 for op in ('add','sub','mul','fma')})
+    params.update({f'worker_alu_latency_{op}': 3 for op in ('compare','max','min','neg','abs')})
+    return params
+
+
+CONTRACT['sfu_timing_profiles'] = {
+    'legacy': dict(latency_basis='architectural_assumption'),
+    'rtl_v1': dict(latency_basis='rtl_verilator_nangate45_1ghz_v2', calibration_revision=2,
+                   calibration='m4_align02c_20261224/sfu_rtl_calibration_v2.json',
+                   calibration_sha256='a5b14001776bb4c1c19505136fb6f8d2b4de3563cb621295ff113f09a0dc056c',
+                   mapped_sha256='44b13d944d19028b4b69cd8673e7194ccfd1fa07d95306a25d5e950856a7cb87',
+                   worker_logic_area_um2=428285.536, divider_logic_area_um2=92478.624),
+}
+
 # LTCM names the existing local memory hierarchy, not a new unified SRAM.
 # These regions retain their original owners, ports, lifetimes and addresses.
 LTCM_LAYOUT = dict(

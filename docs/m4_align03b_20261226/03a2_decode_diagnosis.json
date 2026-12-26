@@ -1,0 +1,2969 @@
+{
+  "B0-mixed": {
+    "lm_head_latest_retirement_by_step": {
+      "1": {
+        "dispatch_offset_cycles": 756847,
+        "dispatch_to_worker_cycles": 8,
+        "ready_offset_cycles": 756847,
+        "ready_to_dispatch_cycles": 0,
+        "span_cycles": 943031,
+        "task": 30139,
+        "worker": 12,
+        "worker_service_cycles": 186168,
+        "worker_to_retire_cycles": 8
+      },
+      "2": {
+        "dispatch_offset_cycles": 730824,
+        "dispatch_to_worker_cycles": 11,
+        "ready_offset_cycles": 730824,
+        "ready_to_dispatch_cycles": 0,
+        "span_cycles": 917484,
+        "task": 33122,
+        "worker": 13,
+        "worker_service_cycles": 186638,
+        "worker_to_retire_cycles": 11
+      },
+      "3": {
+        "dispatch_offset_cycles": 721691,
+        "dispatch_to_worker_cycles": 11,
+        "ready_offset_cycles": 721691,
+        "ready_to_dispatch_cycles": 0,
+        "span_cycles": 906785,
+        "task": 36104,
+        "worker": 13,
+        "worker_service_cycles": 185072,
+        "worker_to_retire_cycles": 11
+      },
+      "4": {
+        "dispatch_offset_cycles": 678730,
+        "dispatch_to_worker_cycles": 11,
+        "ready_offset_cycles": 678730,
+        "ready_to_dispatch_cycles": 0,
+        "span_cycles": 874624,
+        "task": 39074,
+        "worker": 1,
+        "worker_service_cycles": 195872,
+        "worker_to_retire_cycles": 11
+      }
+    },
+    "lm_head_planned_workspace_bindings": [],
+    "lm_head_span_components_mean": {
+      "dispatch_offset_cycles": 722023,
+      "dispatch_to_worker_cycles": 10.25,
+      "ready_offset_cycles": 722023,
+      "ready_to_dispatch_cycles": 0,
+      "span_cycles": 910481,
+      "worker_service_cycles": 188437.5,
+      "worker_to_retire_cycles": 10.25
+    },
+    "metrics": {
+      "K": {
+        "allocator_busy_denials": 0,
+        "hbm_read_bytes": 0,
+        "hbm_write_bytes": 4096,
+        "ready_to_dispatch_cycles_sum": 0,
+        "service_cycles_sum": 2341,
+        "tasks": 32
+      },
+      "V": {
+        "allocator_busy_denials": 0,
+        "hbm_read_bytes": 3584,
+        "hbm_write_bytes": 4096,
+        "ready_to_dispatch_cycles_sum": 0,
+        "service_cycles_sum": 4663,
+        "tasks": 32
+      },
+      "attention": {
+        "allocator_busy_denials": 0,
+        "hbm_read_bytes": 0,
+        "hbm_write_bytes": 16384,
+        "ready_to_dispatch_cycles_sum": 0,
+        "service_cycles_sum": 9724,
+        "tasks": 128
+      },
+      "commit": {
+        "allocator_busy_denials": 0,
+        "hbm_read_bytes": 0,
+        "hbm_write_bytes": 0,
+        "ready_to_dispatch_cycles_sum": 0,
+        "service_cycles_sum": 0,
+        "tasks": 32
+      },
+      "down": {
+        "allocator_busy_denials": 0,
+        "hbm_read_bytes": 135266304,
+        "hbm_write_bytes": 15360,
+        "ready_to_dispatch_cycles_sum": 0,
+        "service_cycles_sum": 3498420,
+        "tasks": 64
+      },
+      "embedding": {
+        "allocator_busy_denials": 0,
+        "hbm_read_bytes": 16400,
+        "hbm_write_bytes": 16384,
+        "ready_to_dispatch_cycles_sum": 0,
+        "service_cycles_sum": 1400,
+        "tasks": 4
+      },
+      "finalnorm": {
+        "allocator_busy_denials": 0,
+        "hbm_read_bytes": 48128,
+        "hbm_write_bytes": 32768,
+        "ready_to_dispatch_cycles_sum": 0,
+        "service_cycles_sum": 44960,
+        "tasks": 4
+      },
+      "gate": {
+        "allocator_busy_denials": 0,
+        "hbm_read_bytes": 134479872,
+        "hbm_write_bytes": 61440,
+        "ready_to_dispatch_cycles_sum": 0,
+        "service_cycles_sum": 2350654,
+        "tasks": 64
+      },
+      "head0": {
+        "allocator_busy_denials": 0,
+        "hbm_read_bytes": 0,
+        "hbm_write_bytes": 0,
+        "ready_to_dispatch_cycles_sum": 0,
+        "service_cycles_sum": 32,
+        "tasks": 4
+      },
+      "head1": {
+        "allocator_busy_denials": 0,
+        "hbm_read_bytes": 0,
+        "hbm_write_bytes": 0,
+        "ready_to_dispatch_cycles_sum": 0,
+        "service_cycles_sum": 32,
+        "tasks": 4
+      },
+      "head10": {
+        "allocator_busy_denials": 0,
+        "hbm_read_bytes": 0,
+        "hbm_write_bytes": 0,
+        "ready_to_dispatch_cycles_sum": 0,
+        "service_cycles_sum": 32,
+        "tasks": 4
+      },
+      "head11": {
+        "allocator_busy_denials": 0,
+        "hbm_read_bytes": 0,
+        "hbm_write_bytes": 0,
+        "ready_to_dispatch_cycles_sum": 0,
+        "service_cycles_sum": 32,
+        "tasks": 4
+      },
+      "head12": {
+        "allocator_busy_denials": 0,
+        "hbm_read_bytes": 0,
+        "hbm_write_bytes": 0,
+        "ready_to_dispatch_cycles_sum": 0,
+        "service_cycles_sum": 32,
+        "tasks": 4
+      },
+      "head13": {
+        "allocator_busy_denials": 0,
+        "hbm_read_bytes": 0,
+        "hbm_write_bytes": 0,
+        "ready_to_dispatch_cycles_sum": 0,
+        "service_cycles_sum": 32,
+        "tasks": 4
+      },
+      "head14": {
+        "allocator_busy_denials": 0,
+        "hbm_read_bytes": 0,
+        "hbm_write_bytes": 0,
+        "ready_to_dispatch_cycles_sum": 0,
+        "service_cycles_sum": 32,
+        "tasks": 4
+      },
+      "head15": {
+        "allocator_busy_denials": 0,
+        "hbm_read_bytes": 0,
+        "hbm_write_bytes": 0,
+        "ready_to_dispatch_cycles_sum": 0,
+        "service_cycles_sum": 32,
+        "tasks": 4
+      },
+      "head16": {
+        "allocator_busy_denials": 0,
+        "hbm_read_bytes": 0,
+        "hbm_write_bytes": 0,
+        "ready_to_dispatch_cycles_sum": 0,
+        "service_cycles_sum": 32,
+        "tasks": 4
+      },
+      "head17": {
+        "allocator_busy_denials": 0,
+        "hbm_read_bytes": 0,
+        "hbm_write_bytes": 0,
+        "ready_to_dispatch_cycles_sum": 0,
+        "service_cycles_sum": 32,
+        "tasks": 4
+      },
+      "head18": {
+        "allocator_busy_denials": 0,
+        "hbm_read_bytes": 0,
+        "hbm_write_bytes": 0,
+        "ready_to_dispatch_cycles_sum": 0,
+        "service_cycles_sum": 32,
+        "tasks": 4
+      },
+      "head19": {
+        "allocator_busy_denials": 0,
+        "hbm_read_bytes": 0,
+        "hbm_write_bytes": 0,
+        "ready_to_dispatch_cycles_sum": 0,
+        "service_cycles_sum": 32,
+        "tasks": 4
+      },
+      "head2": {
+        "allocator_busy_denials": 0,
+        "hbm_read_bytes": 0,
+        "hbm_write_bytes": 0,
+        "ready_to_dispatch_cycles_sum": 0,
+        "service_cycles_sum": 32,
+        "tasks": 4
+      },
+      "head20": {
+        "allocator_busy_denials": 0,
+        "hbm_read_bytes": 0,
+        "hbm_write_bytes": 0,
+        "ready_to_dispatch_cycles_sum": 0,
+        "service_cycles_sum": 32,
+        "tasks": 4
+      },
+      "head21": {
+        "allocator_busy_denials": 0,
+        "hbm_read_bytes": 0,
+        "hbm_write_bytes": 0,
+        "ready_to_dispatch_cycles_sum": 0,
+        "service_cycles_sum": 32,
+        "tasks": 4
+      },
+      "head22": {
+        "allocator_busy_denials": 0,
+        "hbm_read_bytes": 0,
+        "hbm_write_bytes": 0,
+        "ready_to_dispatch_cycles_sum": 0,
+        "service_cycles_sum": 32,
+        "tasks": 4
+      },
+      "head23": {
+        "allocator_busy_denials": 0,
+        "hbm_read_bytes": 0,
+        "hbm_write_bytes": 0,
+        "ready_to_dispatch_cycles_sum": 0,
+        "service_cycles_sum": 32,
+        "tasks": 4
+      },
+      "head24": {
+        "allocator_busy_denials": 0,
+        "hbm_read_bytes": 0,
+        "hbm_write_bytes": 0,
+        "ready_to_dispatch_cycles_sum": 0,
+        "service_cycles_sum": 32,
+        "tasks": 4
+      },
+      "head25": {
+        "allocator_busy_denials": 0,
+        "hbm_read_bytes": 0,
+        "hbm_write_bytes": 0,
+        "ready_to_dispatch_cycles_sum": 0,
+        "service_cycles_sum": 32,
+        "tasks": 4
+      },
+      "head26": {
+        "allocator_busy_denials": 0,
+        "hbm_read_bytes": 0,
+        "hbm_write_bytes": 0,
+        "ready_to_dispatch_cycles_sum": 0,
+        "service_cycles_sum": 32,
+        "tasks": 4
+      },
+      "head27": {
+        "allocator_busy_denials": 0,
+        "hbm_read_bytes": 0,
+        "hbm_write_bytes": 0,
+        "ready_to_dispatch_cycles_sum": 0,
+        "service_cycles_sum": 32,
+        "tasks": 4
+      },
+      "head28": {
+        "allocator_busy_denials": 0,
+        "hbm_read_bytes": 0,
+        "hbm_write_bytes": 0,
+        "ready_to_dispatch_cycles_sum": 0,
+        "service_cycles_sum": 32,
+        "tasks": 4
+      },
+      "head29": {
+        "allocator_busy_denials": 0,
+        "hbm_read_bytes": 0,
+        "hbm_write_bytes": 0,
+        "ready_to_dispatch_cycles_sum": 0,
+        "service_cycles_sum": 32,
+        "tasks": 4
+      },
+      "head3": {
+        "allocator_busy_denials": 0,
+        "hbm_read_bytes": 0,
+        "hbm_write_bytes": 0,
+        "ready_to_dispatch_cycles_sum": 0,
+        "service_cycles_sum": 32,
+        "tasks": 4
+      },
+      "head30": {
+        "allocator_busy_denials": 0,
+        "hbm_read_bytes": 0,
+        "hbm_write_bytes": 0,
+        "ready_to_dispatch_cycles_sum": 0,
+        "service_cycles_sum": 32,
+        "tasks": 4
+      },
+      "head31": {
+        "allocator_busy_denials": 0,
+        "hbm_read_bytes": 0,
+        "hbm_write_bytes": 0,
+        "ready_to_dispatch_cycles_sum": 0,
+        "service_cycles_sum": 32,
+        "tasks": 4
+      },
+      "head4": {
+        "allocator_busy_denials": 0,
+        "hbm_read_bytes": 0,
+        "hbm_write_bytes": 0,
+        "ready_to_dispatch_cycles_sum": 0,
+        "service_cycles_sum": 32,
+        "tasks": 4
+      },
+      "head5": {
+        "allocator_busy_denials": 0,
+        "hbm_read_bytes": 0,
+        "hbm_write_bytes": 0,
+        "ready_to_dispatch_cycles_sum": 0,
+        "service_cycles_sum": 32,
+        "tasks": 4
+      },
+      "head6": {
+        "allocator_busy_denials": 0,
+        "hbm_read_bytes": 0,
+        "hbm_write_bytes": 0,
+        "ready_to_dispatch_cycles_sum": 0,
+        "service_cycles_sum": 32,
+        "tasks": 4
+      },
+      "head7": {
+        "allocator_busy_denials": 0,
+        "hbm_read_bytes": 0,
+        "hbm_write_bytes": 0,
+        "ready_to_dispatch_cycles_sum": 0,
+        "service_cycles_sum": 32,
+        "tasks": 4
+      },
+      "head8": {
+        "allocator_busy_denials": 0,
+        "hbm_read_bytes": 0,
+        "hbm_write_bytes": 0,
+        "ready_to_dispatch_cycles_sum": 0,
+        "service_cycles_sum": 32,
+        "tasks": 4
+      },
+      "head9": {
+        "allocator_busy_denials": 0,
+        "hbm_read_bytes": 0,
+        "hbm_write_bytes": 0,
+        "ready_to_dispatch_cycles_sum": 0,
+        "service_cycles_sum": 32,
+        "tasks": 4
+      },
+      "k": {
+        "allocator_busy_denials": 0,
+        "hbm_read_bytes": 8519680,
+        "hbm_write_bytes": 3584,
+        "ready_to_dispatch_cycles_sum": 0,
+        "service_cycles_sum": 302775,
+        "tasks": 32
+      },
+      "kr": {
+        "allocator_busy_denials": 0,
+        "hbm_read_bytes": 7680,
+        "hbm_write_bytes": 0,
+        "ready_to_dispatch_cycles_sum": 0,
+        "service_cycles_sum": 6659,
+        "tasks": 32
+      },
+      "logits": {
+        "allocator_busy_denials": 0,
+        "hbm_read_bytes": 2101870592,
+        "hbm_write_bytes": 960512,
+        "ready_to_dispatch_cycles_sum": 0,
+        "service_cycles_sum": 48651020,
+        "tasks": 128
+      },
+      "old": {
+        "allocator_busy_denials": 0,
+        "hbm_read_bytes": 16384,
+        "hbm_write_bytes": 0,
+        "ready_to_dispatch_cycles_sum": 0,
+        "service_cycles_sum": 63491,
+        "tasks": 2176
+      },
+      "out": {
+        "allocator_busy_denials": 0,
+        "hbm_read_bytes": 0,
+        "hbm_write_bytes": 0,
+        "ready_to_dispatch_cycles_sum": 0,
+        "service_cycles_sum": 52224,
+        "tasks": 2176
+      },
+      "p": {
+        "allocator_busy_denials": 0,
+        "hbm_read_bytes": 0,
+        "hbm_write_bytes": 0,
+        "ready_to_dispatch_cycles_sum": 0,
+        "service_cycles_sum": 818528,
+        "tasks": 2176
+      },
+      "pv": {
+        "allocator_busy_denials": 0,
+        "hbm_read_bytes": 16818176,
+        "hbm_write_bytes": 0,
+        "ready_to_dispatch_cycles_sum": 0,
+        "service_cycles_sum": 699710,
+        "tasks": 2176
+      },
+      "q": {
+        "allocator_busy_denials": 0,
+        "hbm_read_bytes": 33816576,
+        "hbm_write_bytes": 15360,
+        "ready_to_dispatch_cycles_sum": 0,
+        "service_cycles_sum": 801622,
+        "tasks": 64
+      },
+      "qr": {
+        "allocator_busy_denials": 0,
+        "hbm_read_bytes": 31744,
+        "hbm_write_bytes": 15360,
+        "ready_to_dispatch_cycles_sum": 0,
+        "service_cycles_sum": 35093,
+        "tasks": 128
+      },
+      "rms1": {
+        "allocator_busy_denials": 0,
+        "hbm_read_bytes": 32768,
+        "hbm_write_bytes": 16384,
+        "ready_to_dispatch_cycles_sum": 0,
+        "service_cycles_sum": 43176,
+        "tasks": 4
+      },
+      "rms2": {
+        "allocator_busy_denials": 0,
+        "hbm_read_bytes": 48128,
+        "hbm_write_bytes": 32768,
+        "ready_to_dispatch_cycles_sum": 0,
+        "service_cycles_sum": 45194,
+        "tasks": 4
+      },
+      "score": {
+        "allocator_busy_denials": 0,
+        "hbm_read_bytes": 17079296,
+        "hbm_write_bytes": 0,
+        "ready_to_dispatch_cycles_sum": 0,
+        "service_cycles_sum": 716204,
+        "tasks": 2176
+      },
+      "swiglu": {
+        "allocator_busy_denials": 0,
+        "hbm_read_bytes": 122880,
+        "hbm_write_bytes": 65536,
+        "ready_to_dispatch_cycles_sum": 0,
+        "service_cycles_sum": 17417,
+        "tasks": 4
+      },
+      "token": {
+        "allocator_busy_denials": 0,
+        "hbm_read_bytes": 960512,
+        "hbm_write_bytes": 16,
+        "ready_to_dispatch_cycles_sum": 0,
+        "service_cycles_sum": 5567,
+        "tasks": 4
+      },
+      "up": {
+        "allocator_busy_denials": 0,
+        "hbm_read_bytes": 134479872,
+        "hbm_write_bytes": 61440,
+        "ready_to_dispatch_cycles_sum": 0,
+        "service_cycles_sum": 2163046,
+        "tasks": 64
+      },
+      "v": {
+        "allocator_busy_denials": 0,
+        "hbm_read_bytes": 8519680,
+        "hbm_write_bytes": 3584,
+        "ready_to_dispatch_cycles_sum": 0,
+        "service_cycles_sum": 296588,
+        "tasks": 32
+      },
+      "wo": {
+        "allocator_busy_denials": 0,
+        "hbm_read_bytes": 33816576,
+        "hbm_write_bytes": 15360,
+        "ready_to_dispatch_cycles_sum": 0,
+        "service_cycles_sum": 804380,
+        "tasks": 64
+      }
+    },
+    "writes_by_producer_and_destination": []
+  },
+  "Ours-Full-mixed-bcast": {
+    "lm_head_latest_retirement_by_step": {
+      "1": {
+        "dispatch_offset_cycles": 754394,
+        "dispatch_to_worker_cycles": 8,
+        "ready_offset_cycles": 754346,
+        "ready_to_dispatch_cycles": 48,
+        "span_cycles": 962876,
+        "task": 30607,
+        "worker": 0,
+        "worker_service_cycles": 208466,
+        "worker_to_retire_cycles": 8
+      },
+      "2": {
+        "dispatch_offset_cycles": 777878,
+        "dispatch_to_worker_cycles": 8,
+        "ready_offset_cycles": 777830,
+        "ready_to_dispatch_cycles": 48,
+        "span_cycles": 981274,
+        "task": 33601,
+        "worker": 12,
+        "worker_service_cycles": 203380,
+        "worker_to_retire_cycles": 8
+      },
+      "3": {
+        "dispatch_offset_cycles": 695567,
+        "dispatch_to_worker_cycles": 8,
+        "ready_offset_cycles": 695519,
+        "ready_to_dispatch_cycles": 48,
+        "span_cycles": 911114,
+        "task": 36571,
+        "worker": 0,
+        "worker_service_cycles": 215531,
+        "worker_to_retire_cycles": 8
+      },
+      "4": {
+        "dispatch_offset_cycles": 756833,
+        "dispatch_to_worker_cycles": 11,
+        "ready_offset_cycles": 756788,
+        "ready_to_dispatch_cycles": 45,
+        "span_cycles": 957792,
+        "task": 39566,
+        "worker": 13,
+        "worker_service_cycles": 200937,
+        "worker_to_retire_cycles": 11
+      }
+    },
+    "lm_head_planned_workspace_bindings": [
+      {
+        "kind": 0,
+        "slot": 0,
+        "tasks": 128
+      },
+      {
+        "kind": 1,
+        "slot": 1,
+        "tasks": 128
+      }
+    ],
+    "lm_head_span_components_mean": {
+      "dispatch_offset_cycles": 746168,
+      "dispatch_to_worker_cycles": 8.75,
+      "ready_offset_cycles": 746120.75,
+      "ready_to_dispatch_cycles": 47.25,
+      "span_cycles": 953264,
+      "worker_service_cycles": 207078.5,
+      "worker_to_retire_cycles": 8.75
+    },
+    "metrics": {
+      "K": {
+        "allocator_busy_denials": 160,
+        "hbm_read_bytes": 4096,
+        "hbm_write_bytes": 4096,
+        "ready_to_dispatch_cycles_sum": 160,
+        "service_cycles_sum": 5667,
+        "tasks": 32
+      },
+      "V": {
+        "allocator_busy_denials": 160,
+        "hbm_read_bytes": 4096,
+        "hbm_write_bytes": 4096,
+        "ready_to_dispatch_cycles_sum": 160,
+        "service_cycles_sum": 5919,
+        "tasks": 32
+      },
+      "attention": {
+        "allocator_busy_denials": 222,
+        "hbm_read_bytes": 16384,
+        "hbm_write_bytes": 16384,
+        "ready_to_dispatch_cycles_sum": 222,
+        "service_cycles_sum": 21864,
+        "tasks": 128
+      },
+      "commit": {
+        "allocator_busy_denials": 20,
+        "hbm_read_bytes": 0,
+        "hbm_write_bytes": 0,
+        "ready_to_dispatch_cycles_sum": 20,
+        "service_cycles_sum": 0,
+        "tasks": 32
+      },
+      "down": {
+        "allocator_busy_denials": 28,
+        "hbm_read_bytes": 135266304,
+        "hbm_write_bytes": 16384,
+        "ready_to_dispatch_cycles_sum": 2780,
+        "service_cycles_sum": 3845665,
+        "tasks": 64
+      },
+      "embedding": {
+        "allocator_busy_denials": 15,
+        "hbm_read_bytes": 16400,
+        "hbm_write_bytes": 16384,
+        "ready_to_dispatch_cycles_sum": 15,
+        "service_cycles_sum": 1637,
+        "tasks": 4
+      },
+      "finalnorm": {
+        "allocator_busy_denials": 15,
+        "hbm_read_bytes": 49152,
+        "hbm_write_bytes": 32768,
+        "ready_to_dispatch_cycles_sum": 15,
+        "service_cycles_sum": 45046,
+        "tasks": 4
+      },
+      "gate": {
+        "allocator_busy_denials": 20,
+        "hbm_read_bytes": 134479872,
+        "hbm_write_bytes": 65536,
+        "ready_to_dispatch_cycles_sum": 2772,
+        "service_cycles_sum": 2589287,
+        "tasks": 64
+      },
+      "head0": {
+        "allocator_busy_denials": 20,
+        "hbm_read_bytes": 512,
+        "hbm_write_bytes": 512,
+        "ready_to_dispatch_cycles_sum": 20,
+        "service_cycles_sum": 844,
+        "tasks": 4
+      },
+      "head1": {
+        "allocator_busy_denials": 8,
+        "hbm_read_bytes": 512,
+        "hbm_write_bytes": 512,
+        "ready_to_dispatch_cycles_sum": 8,
+        "service_cycles_sum": 777,
+        "tasks": 4
+      },
+      "head10": {
+        "allocator_busy_denials": 0,
+        "hbm_read_bytes": 512,
+        "hbm_write_bytes": 512,
+        "ready_to_dispatch_cycles_sum": 0,
+        "service_cycles_sum": 838,
+        "tasks": 4
+      },
+      "head11": {
+        "allocator_busy_denials": 0,
+        "hbm_read_bytes": 512,
+        "hbm_write_bytes": 512,
+        "ready_to_dispatch_cycles_sum": 0,
+        "service_cycles_sum": 715,
+        "tasks": 4
+      },
+      "head12": {
+        "allocator_busy_denials": 20,
+        "hbm_read_bytes": 512,
+        "hbm_write_bytes": 512,
+        "ready_to_dispatch_cycles_sum": 20,
+        "service_cycles_sum": 841,
+        "tasks": 4
+      },
+      "head13": {
+        "allocator_busy_denials": 8,
+        "hbm_read_bytes": 512,
+        "hbm_write_bytes": 512,
+        "ready_to_dispatch_cycles_sum": 8,
+        "service_cycles_sum": 745,
+        "tasks": 4
+      },
+      "head14": {
+        "allocator_busy_denials": 3,
+        "hbm_read_bytes": 512,
+        "hbm_write_bytes": 512,
+        "ready_to_dispatch_cycles_sum": 3,
+        "service_cycles_sum": 761,
+        "tasks": 4
+      },
+      "head15": {
+        "allocator_busy_denials": 0,
+        "hbm_read_bytes": 512,
+        "hbm_write_bytes": 512,
+        "ready_to_dispatch_cycles_sum": 0,
+        "service_cycles_sum": 757,
+        "tasks": 4
+      },
+      "head16": {
+        "allocator_busy_denials": 20,
+        "hbm_read_bytes": 512,
+        "hbm_write_bytes": 512,
+        "ready_to_dispatch_cycles_sum": 20,
+        "service_cycles_sum": 637,
+        "tasks": 4
+      },
+      "head17": {
+        "allocator_busy_denials": 8,
+        "hbm_read_bytes": 512,
+        "hbm_write_bytes": 512,
+        "ready_to_dispatch_cycles_sum": 8,
+        "service_cycles_sum": 781,
+        "tasks": 4
+      },
+      "head18": {
+        "allocator_busy_denials": 0,
+        "hbm_read_bytes": 512,
+        "hbm_write_bytes": 512,
+        "ready_to_dispatch_cycles_sum": 0,
+        "service_cycles_sum": 653,
+        "tasks": 4
+      },
+      "head19": {
+        "allocator_busy_denials": 0,
+        "hbm_read_bytes": 512,
+        "hbm_write_bytes": 512,
+        "ready_to_dispatch_cycles_sum": 0,
+        "service_cycles_sum": 628,
+        "tasks": 4
+      },
+      "head2": {
+        "allocator_busy_denials": 0,
+        "hbm_read_bytes": 512,
+        "hbm_write_bytes": 512,
+        "ready_to_dispatch_cycles_sum": 0,
+        "service_cycles_sum": 739,
+        "tasks": 4
+      },
+      "head20": {
+        "allocator_busy_denials": 20,
+        "hbm_read_bytes": 512,
+        "hbm_write_bytes": 512,
+        "ready_to_dispatch_cycles_sum": 20,
+        "service_cycles_sum": 716,
+        "tasks": 4
+      },
+      "head21": {
+        "allocator_busy_denials": 8,
+        "hbm_read_bytes": 512,
+        "hbm_write_bytes": 512,
+        "ready_to_dispatch_cycles_sum": 8,
+        "service_cycles_sum": 636,
+        "tasks": 4
+      },
+      "head22": {
+        "allocator_busy_denials": 0,
+        "hbm_read_bytes": 512,
+        "hbm_write_bytes": 512,
+        "ready_to_dispatch_cycles_sum": 0,
+        "service_cycles_sum": 582,
+        "tasks": 4
+      },
+      "head23": {
+        "allocator_busy_denials": 0,
+        "hbm_read_bytes": 512,
+        "hbm_write_bytes": 512,
+        "ready_to_dispatch_cycles_sum": 0,
+        "service_cycles_sum": 568,
+        "tasks": 4
+      },
+      "head24": {
+        "allocator_busy_denials": 20,
+        "hbm_read_bytes": 512,
+        "hbm_write_bytes": 512,
+        "ready_to_dispatch_cycles_sum": 20,
+        "service_cycles_sum": 650,
+        "tasks": 4
+      },
+      "head25": {
+        "allocator_busy_denials": 6,
+        "hbm_read_bytes": 512,
+        "hbm_write_bytes": 512,
+        "ready_to_dispatch_cycles_sum": 6,
+        "service_cycles_sum": 682,
+        "tasks": 4
+      },
+      "head26": {
+        "allocator_busy_denials": 0,
+        "hbm_read_bytes": 512,
+        "hbm_write_bytes": 512,
+        "ready_to_dispatch_cycles_sum": 0,
+        "service_cycles_sum": 704,
+        "tasks": 4
+      },
+      "head27": {
+        "allocator_busy_denials": 0,
+        "hbm_read_bytes": 512,
+        "hbm_write_bytes": 512,
+        "ready_to_dispatch_cycles_sum": 0,
+        "service_cycles_sum": 669,
+        "tasks": 4
+      },
+      "head28": {
+        "allocator_busy_denials": 20,
+        "hbm_read_bytes": 512,
+        "hbm_write_bytes": 512,
+        "ready_to_dispatch_cycles_sum": 20,
+        "service_cycles_sum": 695,
+        "tasks": 4
+      },
+      "head29": {
+        "allocator_busy_denials": 8,
+        "hbm_read_bytes": 512,
+        "hbm_write_bytes": 512,
+        "ready_to_dispatch_cycles_sum": 8,
+        "service_cycles_sum": 853,
+        "tasks": 4
+      },
+      "head3": {
+        "allocator_busy_denials": 0,
+        "hbm_read_bytes": 512,
+        "hbm_write_bytes": 512,
+        "ready_to_dispatch_cycles_sum": 0,
+        "service_cycles_sum": 663,
+        "tasks": 4
+      },
+      "head30": {
+        "allocator_busy_denials": 0,
+        "hbm_read_bytes": 512,
+        "hbm_write_bytes": 512,
+        "ready_to_dispatch_cycles_sum": 0,
+        "service_cycles_sum": 634,
+        "tasks": 4
+      },
+      "head31": {
+        "allocator_busy_denials": 0,
+        "hbm_read_bytes": 512,
+        "hbm_write_bytes": 512,
+        "ready_to_dispatch_cycles_sum": 0,
+        "service_cycles_sum": 607,
+        "tasks": 4
+      },
+      "head4": {
+        "allocator_busy_denials": 20,
+        "hbm_read_bytes": 512,
+        "hbm_write_bytes": 512,
+        "ready_to_dispatch_cycles_sum": 20,
+        "service_cycles_sum": 973,
+        "tasks": 4
+      },
+      "head5": {
+        "allocator_busy_denials": 8,
+        "hbm_read_bytes": 512,
+        "hbm_write_bytes": 512,
+        "ready_to_dispatch_cycles_sum": 8,
+        "service_cycles_sum": 789,
+        "tasks": 4
+      },
+      "head6": {
+        "allocator_busy_denials": 0,
+        "hbm_read_bytes": 512,
+        "hbm_write_bytes": 512,
+        "ready_to_dispatch_cycles_sum": 0,
+        "service_cycles_sum": 744,
+        "tasks": 4
+      },
+      "head7": {
+        "allocator_busy_denials": 0,
+        "hbm_read_bytes": 512,
+        "hbm_write_bytes": 512,
+        "ready_to_dispatch_cycles_sum": 0,
+        "service_cycles_sum": 579,
+        "tasks": 4
+      },
+      "head8": {
+        "allocator_busy_denials": 20,
+        "hbm_read_bytes": 512,
+        "hbm_write_bytes": 512,
+        "ready_to_dispatch_cycles_sum": 20,
+        "service_cycles_sum": 731,
+        "tasks": 4
+      },
+      "head9": {
+        "allocator_busy_denials": 8,
+        "hbm_read_bytes": 512,
+        "hbm_write_bytes": 512,
+        "ready_to_dispatch_cycles_sum": 8,
+        "service_cycles_sum": 724,
+        "tasks": 4
+      },
+      "k": {
+        "allocator_busy_denials": 53,
+        "hbm_read_bytes": 8519680,
+        "hbm_write_bytes": 4096,
+        "ready_to_dispatch_cycles_sum": 1429,
+        "service_cycles_sum": 348240,
+        "tasks": 32
+      },
+      "kr": {
+        "allocator_busy_denials": 140,
+        "hbm_read_bytes": 8192,
+        "hbm_write_bytes": 4096,
+        "ready_to_dispatch_cycles_sum": 140,
+        "service_cycles_sum": 11034,
+        "tasks": 32
+      },
+      "logits": {
+        "allocator_busy_denials": 132,
+        "hbm_read_bytes": 2101870592,
+        "hbm_write_bytes": 1026048,
+        "ready_to_dispatch_cycles_sum": 5636,
+        "service_cycles_sum": 50410543,
+        "tasks": 128
+      },
+      "old": {
+        "allocator_busy_denials": 24371,
+        "hbm_read_bytes": 557056,
+        "hbm_write_bytes": 278528,
+        "ready_to_dispatch_cycles_sum": 24371,
+        "service_cycles_sum": 737056,
+        "tasks": 2176
+      },
+      "out": {
+        "allocator_busy_denials": 3823,
+        "hbm_read_bytes": 557056,
+        "hbm_write_bytes": 278528,
+        "ready_to_dispatch_cycles_sum": 3823,
+        "service_cycles_sum": 647424,
+        "tasks": 2176
+      },
+      "p": {
+        "allocator_busy_denials": 24413,
+        "hbm_read_bytes": 525568,
+        "hbm_write_bytes": 541312,
+        "ready_to_dispatch_cycles_sum": 41821,
+        "service_cycles_sum": 1530091,
+        "tasks": 2176
+      },
+      "pv": {
+        "allocator_busy_denials": 8123,
+        "hbm_read_bytes": 17080960,
+        "hbm_write_bytes": 278528,
+        "ready_to_dispatch_cycles_sum": 171323,
+        "service_cycles_sum": 1065912,
+        "tasks": 2176
+      },
+      "q": {
+        "allocator_busy_denials": 25,
+        "hbm_read_bytes": 33816576,
+        "hbm_write_bytes": 16384,
+        "ready_to_dispatch_cycles_sum": 2985,
+        "service_cycles_sum": 926963,
+        "tasks": 64
+      },
+      "qr": {
+        "allocator_busy_denials": 640,
+        "hbm_read_bytes": 32768,
+        "hbm_write_bytes": 16384,
+        "ready_to_dispatch_cycles_sum": 640,
+        "service_cycles_sum": 43635,
+        "tasks": 128
+      },
+      "rms1": {
+        "allocator_busy_denials": 22,
+        "hbm_read_bytes": 32768,
+        "hbm_write_bytes": 16384,
+        "ready_to_dispatch_cycles_sum": 22,
+        "service_cycles_sum": 43327,
+        "tasks": 4
+      },
+      "rms2": {
+        "allocator_busy_denials": 5,
+        "hbm_read_bytes": 49152,
+        "hbm_write_bytes": 32768,
+        "ready_to_dispatch_cycles_sum": 5,
+        "service_cycles_sum": 45411,
+        "tasks": 4
+      },
+      "score": {
+        "allocator_busy_denials": 3679,
+        "hbm_read_bytes": 17096704,
+        "hbm_write_bytes": 525568,
+        "ready_to_dispatch_cycles_sum": 166879,
+        "service_cycles_sum": 1079441,
+        "tasks": 2176
+      },
+      "swiglu": {
+        "allocator_busy_denials": 15,
+        "hbm_read_bytes": 131072,
+        "hbm_write_bytes": 65536,
+        "ready_to_dispatch_cycles_sum": 15,
+        "service_cycles_sum": 17851,
+        "tasks": 4
+      },
+      "token": {
+        "allocator_busy_denials": 10,
+        "hbm_read_bytes": 1026048,
+        "hbm_write_bytes": 16,
+        "ready_to_dispatch_cycles_sum": 10,
+        "service_cycles_sum": 5365,
+        "tasks": 4
+      },
+      "up": {
+        "allocator_busy_denials": 119,
+        "hbm_read_bytes": 134479872,
+        "hbm_write_bytes": 65536,
+        "ready_to_dispatch_cycles_sum": 2871,
+        "service_cycles_sum": 2254161,
+        "tasks": 64
+      },
+      "v": {
+        "allocator_busy_denials": 55,
+        "hbm_read_bytes": 8519680,
+        "hbm_write_bytes": 4096,
+        "ready_to_dispatch_cycles_sum": 1431,
+        "service_cycles_sum": 342456,
+        "tasks": 32
+      },
+      "wo": {
+        "allocator_busy_denials": 20,
+        "hbm_read_bytes": 33816576,
+        "hbm_write_bytes": 16384,
+        "ready_to_dispatch_cycles_sum": 2772,
+        "service_cycles_sum": 927503,
+        "tasks": 64
+      }
+    },
+    "writes_by_producer_and_destination": [
+      {
+        "bytes": 4096,
+        "destination": "K",
+        "producer": "K"
+      },
+      {
+        "bytes": 4096,
+        "destination": "V",
+        "producer": "V"
+      },
+      {
+        "bytes": 16384,
+        "destination": "attention",
+        "producer": "attention"
+      },
+      {
+        "bytes": 16384,
+        "destination": "down",
+        "producer": "down"
+      },
+      {
+        "bytes": 16384,
+        "destination": "embedding",
+        "producer": "embedding"
+      },
+      {
+        "bytes": 16384,
+        "destination": "finalnorm",
+        "producer": "finalnorm"
+      },
+      {
+        "bytes": 16384,
+        "destination": "residual2",
+        "producer": "finalnorm"
+      },
+      {
+        "bytes": 65536,
+        "destination": "gate",
+        "producer": "gate"
+      },
+      {
+        "bytes": 512,
+        "destination": "head0",
+        "producer": "head0"
+      },
+      {
+        "bytes": 512,
+        "destination": "head1",
+        "producer": "head1"
+      },
+      {
+        "bytes": 512,
+        "destination": "head10",
+        "producer": "head10"
+      },
+      {
+        "bytes": 512,
+        "destination": "head11",
+        "producer": "head11"
+      },
+      {
+        "bytes": 512,
+        "destination": "head12",
+        "producer": "head12"
+      },
+      {
+        "bytes": 512,
+        "destination": "head13",
+        "producer": "head13"
+      },
+      {
+        "bytes": 512,
+        "destination": "head14",
+        "producer": "head14"
+      },
+      {
+        "bytes": 512,
+        "destination": "head15",
+        "producer": "head15"
+      },
+      {
+        "bytes": 512,
+        "destination": "head16",
+        "producer": "head16"
+      },
+      {
+        "bytes": 512,
+        "destination": "head17",
+        "producer": "head17"
+      },
+      {
+        "bytes": 512,
+        "destination": "head18",
+        "producer": "head18"
+      },
+      {
+        "bytes": 512,
+        "destination": "head19",
+        "producer": "head19"
+      },
+      {
+        "bytes": 512,
+        "destination": "head2",
+        "producer": "head2"
+      },
+      {
+        "bytes": 512,
+        "destination": "head20",
+        "producer": "head20"
+      },
+      {
+        "bytes": 512,
+        "destination": "head21",
+        "producer": "head21"
+      },
+      {
+        "bytes": 512,
+        "destination": "head22",
+        "producer": "head22"
+      },
+      {
+        "bytes": 512,
+        "destination": "head23",
+        "producer": "head23"
+      },
+      {
+        "bytes": 512,
+        "destination": "head24",
+        "producer": "head24"
+      },
+      {
+        "bytes": 512,
+        "destination": "head25",
+        "producer": "head25"
+      },
+      {
+        "bytes": 512,
+        "destination": "head26",
+        "producer": "head26"
+      },
+      {
+        "bytes": 512,
+        "destination": "head27",
+        "producer": "head27"
+      },
+      {
+        "bytes": 512,
+        "destination": "head28",
+        "producer": "head28"
+      },
+      {
+        "bytes": 512,
+        "destination": "head29",
+        "producer": "head29"
+      },
+      {
+        "bytes": 512,
+        "destination": "head3",
+        "producer": "head3"
+      },
+      {
+        "bytes": 512,
+        "destination": "head30",
+        "producer": "head30"
+      },
+      {
+        "bytes": 512,
+        "destination": "head31",
+        "producer": "head31"
+      },
+      {
+        "bytes": 512,
+        "destination": "head4",
+        "producer": "head4"
+      },
+      {
+        "bytes": 512,
+        "destination": "head5",
+        "producer": "head5"
+      },
+      {
+        "bytes": 512,
+        "destination": "head6",
+        "producer": "head6"
+      },
+      {
+        "bytes": 512,
+        "destination": "head7",
+        "producer": "head7"
+      },
+      {
+        "bytes": 512,
+        "destination": "head8",
+        "producer": "head8"
+      },
+      {
+        "bytes": 512,
+        "destination": "head9",
+        "producer": "head9"
+      },
+      {
+        "bytes": 4096,
+        "destination": "k",
+        "producer": "k"
+      },
+      {
+        "bytes": 4096,
+        "destination": "kr",
+        "producer": "kr"
+      },
+      {
+        "bytes": 1026048,
+        "destination": "logits",
+        "producer": "logits"
+      },
+      {
+        "bytes": 278528,
+        "destination": "old",
+        "producer": "old"
+      },
+      {
+        "bytes": 278528,
+        "destination": "out",
+        "producer": "out"
+      },
+      {
+        "bytes": 262784,
+        "destination": "p",
+        "producer": "p"
+      },
+      {
+        "bytes": 278528,
+        "destination": "scale",
+        "producer": "p"
+      },
+      {
+        "bytes": 278528,
+        "destination": "pv",
+        "producer": "pv"
+      },
+      {
+        "bytes": 16384,
+        "destination": "q",
+        "producer": "q"
+      },
+      {
+        "bytes": 16384,
+        "destination": "qr",
+        "producer": "qr"
+      },
+      {
+        "bytes": 16384,
+        "destination": "rms1",
+        "producer": "rms1"
+      },
+      {
+        "bytes": 16384,
+        "destination": "residual1",
+        "producer": "rms2"
+      },
+      {
+        "bytes": 16384,
+        "destination": "rms2",
+        "producer": "rms2"
+      },
+      {
+        "bytes": 525568,
+        "destination": "score",
+        "producer": "score"
+      },
+      {
+        "bytes": 65536,
+        "destination": "swiglu",
+        "producer": "swiglu"
+      },
+      {
+        "bytes": 16,
+        "destination": "token",
+        "producer": "token"
+      },
+      {
+        "bytes": 65536,
+        "destination": "up",
+        "producer": "up"
+      },
+      {
+        "bytes": 4096,
+        "destination": "v",
+        "producer": "v"
+      },
+      {
+        "bytes": 16384,
+        "destination": "wo",
+        "producer": "wo"
+      }
+    ]
+  },
+  "Ours-SW-mixed-bcast": {
+    "lm_head_latest_retirement_by_step": {
+      "1": {
+        "dispatch_offset_cycles": 767114,
+        "dispatch_to_worker_cycles": 8,
+        "ready_offset_cycles": 767026,
+        "ready_to_dispatch_cycles": 88,
+        "span_cycles": 972645,
+        "task": 30607,
+        "worker": 0,
+        "worker_service_cycles": 205515,
+        "worker_to_retire_cycles": 8
+      },
+      "2": {
+        "dispatch_offset_cycles": 722368,
+        "dispatch_to_worker_cycles": 8,
+        "ready_offset_cycles": 722280,
+        "ready_to_dispatch_cycles": 88,
+        "span_cycles": 932385,
+        "task": 33589,
+        "worker": 0,
+        "worker_service_cycles": 210001,
+        "worker_to_retire_cycles": 8
+      },
+      "3": {
+        "dispatch_offset_cycles": 695680,
+        "dispatch_to_worker_cycles": 8,
+        "ready_offset_cycles": 695592,
+        "ready_to_dispatch_cycles": 88,
+        "span_cycles": 910494,
+        "task": 36583,
+        "worker": 12,
+        "worker_service_cycles": 214798,
+        "worker_to_retire_cycles": 8
+      },
+      "4": {
+        "dispatch_offset_cycles": 758730,
+        "dispatch_to_worker_cycles": 8,
+        "ready_offset_cycles": 758642,
+        "ready_to_dispatch_cycles": 88,
+        "span_cycles": 964211,
+        "task": 39553,
+        "worker": 0,
+        "worker_service_cycles": 205465,
+        "worker_to_retire_cycles": 8
+      }
+    },
+    "lm_head_planned_workspace_bindings": [],
+    "lm_head_span_components_mean": {
+      "dispatch_offset_cycles": 735973,
+      "dispatch_to_worker_cycles": 8,
+      "ready_offset_cycles": 735885,
+      "ready_to_dispatch_cycles": 88,
+      "span_cycles": 944933.75,
+      "worker_service_cycles": 208944.75,
+      "worker_to_retire_cycles": 8
+    },
+    "metrics": {
+      "K": {
+        "allocator_busy_denials": 160,
+        "hbm_read_bytes": 4096,
+        "hbm_write_bytes": 4096,
+        "ready_to_dispatch_cycles_sum": 160,
+        "service_cycles_sum": 6027,
+        "tasks": 32
+      },
+      "V": {
+        "allocator_busy_denials": 160,
+        "hbm_read_bytes": 4096,
+        "hbm_write_bytes": 4096,
+        "ready_to_dispatch_cycles_sum": 160,
+        "service_cycles_sum": 6090,
+        "tasks": 32
+      },
+      "attention": {
+        "allocator_busy_denials": 224,
+        "hbm_read_bytes": 16384,
+        "hbm_write_bytes": 16384,
+        "ready_to_dispatch_cycles_sum": 224,
+        "service_cycles_sum": 21212,
+        "tasks": 128
+      },
+      "commit": {
+        "allocator_busy_denials": 20,
+        "hbm_read_bytes": 0,
+        "hbm_write_bytes": 0,
+        "ready_to_dispatch_cycles_sum": 20,
+        "service_cycles_sum": 0,
+        "tasks": 32
+      },
+      "down": {
+        "allocator_busy_denials": 20,
+        "hbm_read_bytes": 135266304,
+        "hbm_write_bytes": 16384,
+        "ready_to_dispatch_cycles_sum": 3412,
+        "service_cycles_sum": 3834362,
+        "tasks": 64
+      },
+      "embedding": {
+        "allocator_busy_denials": 15,
+        "hbm_read_bytes": 16400,
+        "hbm_write_bytes": 16384,
+        "ready_to_dispatch_cycles_sum": 15,
+        "service_cycles_sum": 1571,
+        "tasks": 4
+      },
+      "finalnorm": {
+        "allocator_busy_denials": 105,
+        "hbm_read_bytes": 49152,
+        "hbm_write_bytes": 32768,
+        "ready_to_dispatch_cycles_sum": 105,
+        "service_cycles_sum": 45216,
+        "tasks": 4
+      },
+      "gate": {
+        "allocator_busy_denials": 20,
+        "hbm_read_bytes": 134479872,
+        "hbm_write_bytes": 65536,
+        "ready_to_dispatch_cycles_sum": 3412,
+        "service_cycles_sum": 2569329,
+        "tasks": 64
+      },
+      "head0": {
+        "allocator_busy_denials": 20,
+        "hbm_read_bytes": 512,
+        "hbm_write_bytes": 512,
+        "ready_to_dispatch_cycles_sum": 20,
+        "service_cycles_sum": 818,
+        "tasks": 4
+      },
+      "head1": {
+        "allocator_busy_denials": 8,
+        "hbm_read_bytes": 512,
+        "hbm_write_bytes": 512,
+        "ready_to_dispatch_cycles_sum": 8,
+        "service_cycles_sum": 770,
+        "tasks": 4
+      },
+      "head10": {
+        "allocator_busy_denials": 0,
+        "hbm_read_bytes": 512,
+        "hbm_write_bytes": 512,
+        "ready_to_dispatch_cycles_sum": 0,
+        "service_cycles_sum": 886,
+        "tasks": 4
+      },
+      "head11": {
+        "allocator_busy_denials": 0,
+        "hbm_read_bytes": 512,
+        "hbm_write_bytes": 512,
+        "ready_to_dispatch_cycles_sum": 0,
+        "service_cycles_sum": 664,
+        "tasks": 4
+      },
+      "head12": {
+        "allocator_busy_denials": 20,
+        "hbm_read_bytes": 512,
+        "hbm_write_bytes": 512,
+        "ready_to_dispatch_cycles_sum": 20,
+        "service_cycles_sum": 859,
+        "tasks": 4
+      },
+      "head13": {
+        "allocator_busy_denials": 8,
+        "hbm_read_bytes": 512,
+        "hbm_write_bytes": 512,
+        "ready_to_dispatch_cycles_sum": 8,
+        "service_cycles_sum": 869,
+        "tasks": 4
+      },
+      "head14": {
+        "allocator_busy_denials": 4,
+        "hbm_read_bytes": 512,
+        "hbm_write_bytes": 512,
+        "ready_to_dispatch_cycles_sum": 4,
+        "service_cycles_sum": 935,
+        "tasks": 4
+      },
+      "head15": {
+        "allocator_busy_denials": 0,
+        "hbm_read_bytes": 512,
+        "hbm_write_bytes": 512,
+        "ready_to_dispatch_cycles_sum": 0,
+        "service_cycles_sum": 776,
+        "tasks": 4
+      },
+      "head16": {
+        "allocator_busy_denials": 20,
+        "hbm_read_bytes": 512,
+        "hbm_write_bytes": 512,
+        "ready_to_dispatch_cycles_sum": 20,
+        "service_cycles_sum": 651,
+        "tasks": 4
+      },
+      "head17": {
+        "allocator_busy_denials": 8,
+        "hbm_read_bytes": 512,
+        "hbm_write_bytes": 512,
+        "ready_to_dispatch_cycles_sum": 8,
+        "service_cycles_sum": 720,
+        "tasks": 4
+      },
+      "head18": {
+        "allocator_busy_denials": 0,
+        "hbm_read_bytes": 512,
+        "hbm_write_bytes": 512,
+        "ready_to_dispatch_cycles_sum": 0,
+        "service_cycles_sum": 728,
+        "tasks": 4
+      },
+      "head19": {
+        "allocator_busy_denials": 0,
+        "hbm_read_bytes": 512,
+        "hbm_write_bytes": 512,
+        "ready_to_dispatch_cycles_sum": 0,
+        "service_cycles_sum": 603,
+        "tasks": 4
+      },
+      "head2": {
+        "allocator_busy_denials": 0,
+        "hbm_read_bytes": 512,
+        "hbm_write_bytes": 512,
+        "ready_to_dispatch_cycles_sum": 0,
+        "service_cycles_sum": 708,
+        "tasks": 4
+      },
+      "head20": {
+        "allocator_busy_denials": 20,
+        "hbm_read_bytes": 512,
+        "hbm_write_bytes": 512,
+        "ready_to_dispatch_cycles_sum": 20,
+        "service_cycles_sum": 690,
+        "tasks": 4
+      },
+      "head21": {
+        "allocator_busy_denials": 8,
+        "hbm_read_bytes": 512,
+        "hbm_write_bytes": 512,
+        "ready_to_dispatch_cycles_sum": 8,
+        "service_cycles_sum": 704,
+        "tasks": 4
+      },
+      "head22": {
+        "allocator_busy_denials": 0,
+        "hbm_read_bytes": 512,
+        "hbm_write_bytes": 512,
+        "ready_to_dispatch_cycles_sum": 0,
+        "service_cycles_sum": 907,
+        "tasks": 4
+      },
+      "head23": {
+        "allocator_busy_denials": 0,
+        "hbm_read_bytes": 512,
+        "hbm_write_bytes": 512,
+        "ready_to_dispatch_cycles_sum": 0,
+        "service_cycles_sum": 813,
+        "tasks": 4
+      },
+      "head24": {
+        "allocator_busy_denials": 20,
+        "hbm_read_bytes": 512,
+        "hbm_write_bytes": 512,
+        "ready_to_dispatch_cycles_sum": 20,
+        "service_cycles_sum": 678,
+        "tasks": 4
+      },
+      "head25": {
+        "allocator_busy_denials": 8,
+        "hbm_read_bytes": 512,
+        "hbm_write_bytes": 512,
+        "ready_to_dispatch_cycles_sum": 8,
+        "service_cycles_sum": 731,
+        "tasks": 4
+      },
+      "head26": {
+        "allocator_busy_denials": 0,
+        "hbm_read_bytes": 512,
+        "hbm_write_bytes": 512,
+        "ready_to_dispatch_cycles_sum": 0,
+        "service_cycles_sum": 701,
+        "tasks": 4
+      },
+      "head27": {
+        "allocator_busy_denials": 0,
+        "hbm_read_bytes": 512,
+        "hbm_write_bytes": 512,
+        "ready_to_dispatch_cycles_sum": 0,
+        "service_cycles_sum": 590,
+        "tasks": 4
+      },
+      "head28": {
+        "allocator_busy_denials": 20,
+        "hbm_read_bytes": 512,
+        "hbm_write_bytes": 512,
+        "ready_to_dispatch_cycles_sum": 20,
+        "service_cycles_sum": 682,
+        "tasks": 4
+      },
+      "head29": {
+        "allocator_busy_denials": 8,
+        "hbm_read_bytes": 512,
+        "hbm_write_bytes": 512,
+        "ready_to_dispatch_cycles_sum": 8,
+        "service_cycles_sum": 822,
+        "tasks": 4
+      },
+      "head3": {
+        "allocator_busy_denials": 0,
+        "hbm_read_bytes": 512,
+        "hbm_write_bytes": 512,
+        "ready_to_dispatch_cycles_sum": 0,
+        "service_cycles_sum": 858,
+        "tasks": 4
+      },
+      "head30": {
+        "allocator_busy_denials": 0,
+        "hbm_read_bytes": 512,
+        "hbm_write_bytes": 512,
+        "ready_to_dispatch_cycles_sum": 0,
+        "service_cycles_sum": 685,
+        "tasks": 4
+      },
+      "head31": {
+        "allocator_busy_denials": 0,
+        "hbm_read_bytes": 512,
+        "hbm_write_bytes": 512,
+        "ready_to_dispatch_cycles_sum": 0,
+        "service_cycles_sum": 697,
+        "tasks": 4
+      },
+      "head4": {
+        "allocator_busy_denials": 20,
+        "hbm_read_bytes": 512,
+        "hbm_write_bytes": 512,
+        "ready_to_dispatch_cycles_sum": 20,
+        "service_cycles_sum": 864,
+        "tasks": 4
+      },
+      "head5": {
+        "allocator_busy_denials": 8,
+        "hbm_read_bytes": 512,
+        "hbm_write_bytes": 512,
+        "ready_to_dispatch_cycles_sum": 8,
+        "service_cycles_sum": 775,
+        "tasks": 4
+      },
+      "head6": {
+        "allocator_busy_denials": 0,
+        "hbm_read_bytes": 512,
+        "hbm_write_bytes": 512,
+        "ready_to_dispatch_cycles_sum": 0,
+        "service_cycles_sum": 828,
+        "tasks": 4
+      },
+      "head7": {
+        "allocator_busy_denials": 0,
+        "hbm_read_bytes": 512,
+        "hbm_write_bytes": 512,
+        "ready_to_dispatch_cycles_sum": 0,
+        "service_cycles_sum": 746,
+        "tasks": 4
+      },
+      "head8": {
+        "allocator_busy_denials": 20,
+        "hbm_read_bytes": 512,
+        "hbm_write_bytes": 512,
+        "ready_to_dispatch_cycles_sum": 20,
+        "service_cycles_sum": 771,
+        "tasks": 4
+      },
+      "head9": {
+        "allocator_busy_denials": 8,
+        "hbm_read_bytes": 512,
+        "hbm_write_bytes": 512,
+        "ready_to_dispatch_cycles_sum": 8,
+        "service_cycles_sum": 704,
+        "tasks": 4
+      },
+      "k": {
+        "allocator_busy_denials": 295,
+        "hbm_read_bytes": 8519680,
+        "hbm_write_bytes": 4096,
+        "ready_to_dispatch_cycles_sum": 1991,
+        "service_cycles_sum": 347082,
+        "tasks": 32
+      },
+      "kr": {
+        "allocator_busy_denials": 140,
+        "hbm_read_bytes": 8192,
+        "hbm_write_bytes": 4096,
+        "ready_to_dispatch_cycles_sum": 140,
+        "service_cycles_sum": 11095,
+        "tasks": 32
+      },
+      "logits": {
+        "allocator_busy_denials": 612,
+        "hbm_read_bytes": 2101870592,
+        "hbm_write_bytes": 1026048,
+        "ready_to_dispatch_cycles_sum": 7396,
+        "service_cycles_sum": 50320967,
+        "tasks": 128
+      },
+      "old": {
+        "allocator_busy_denials": 24213,
+        "hbm_read_bytes": 557056,
+        "hbm_write_bytes": 278528,
+        "ready_to_dispatch_cycles_sum": 24213,
+        "service_cycles_sum": 733716,
+        "tasks": 2176
+      },
+      "out": {
+        "allocator_busy_denials": 3790,
+        "hbm_read_bytes": 557056,
+        "hbm_write_bytes": 278528,
+        "ready_to_dispatch_cycles_sum": 3790,
+        "service_cycles_sum": 652226,
+        "tasks": 2176
+      },
+      "p": {
+        "allocator_busy_denials": 24842,
+        "hbm_read_bytes": 525568,
+        "hbm_write_bytes": 541312,
+        "ready_to_dispatch_cycles_sum": 42250,
+        "service_cycles_sum": 1527293,
+        "tasks": 2176
+      },
+      "pv": {
+        "allocator_busy_denials": 8129,
+        "hbm_read_bytes": 17080960,
+        "hbm_write_bytes": 278528,
+        "ready_to_dispatch_cycles_sum": 171329,
+        "service_cycles_sum": 1075080,
+        "tasks": 2176
+      },
+      "q": {
+        "allocator_busy_denials": 25,
+        "hbm_read_bytes": 33816576,
+        "hbm_write_bytes": 16384,
+        "ready_to_dispatch_cycles_sum": 3417,
+        "service_cycles_sum": 925577,
+        "tasks": 64
+      },
+      "qr": {
+        "allocator_busy_denials": 760,
+        "hbm_read_bytes": 32768,
+        "hbm_write_bytes": 16384,
+        "ready_to_dispatch_cycles_sum": 760,
+        "service_cycles_sum": 43363,
+        "tasks": 128
+      },
+      "rms1": {
+        "allocator_busy_denials": 27,
+        "hbm_read_bytes": 32768,
+        "hbm_write_bytes": 16384,
+        "ready_to_dispatch_cycles_sum": 27,
+        "service_cycles_sum": 43440,
+        "tasks": 4
+      },
+      "rms2": {
+        "allocator_busy_denials": 35,
+        "hbm_read_bytes": 49152,
+        "hbm_write_bytes": 32768,
+        "ready_to_dispatch_cycles_sum": 35,
+        "service_cycles_sum": 44964,
+        "tasks": 4
+      },
+      "score": {
+        "allocator_busy_denials": 3703,
+        "hbm_read_bytes": 17096704,
+        "hbm_write_bytes": 525568,
+        "ready_to_dispatch_cycles_sum": 166903,
+        "service_cycles_sum": 1084149,
+        "tasks": 2176
+      },
+      "swiglu": {
+        "allocator_busy_denials": 12,
+        "hbm_read_bytes": 131072,
+        "hbm_write_bytes": 65536,
+        "ready_to_dispatch_cycles_sum": 12,
+        "service_cycles_sum": 17896,
+        "tasks": 4
+      },
+      "token": {
+        "allocator_busy_denials": 107,
+        "hbm_read_bytes": 1026048,
+        "hbm_write_bytes": 16,
+        "ready_to_dispatch_cycles_sum": 107,
+        "service_cycles_sum": 5359,
+        "tasks": 4
+      },
+      "up": {
+        "allocator_busy_denials": 592,
+        "hbm_read_bytes": 134479872,
+        "hbm_write_bytes": 65536,
+        "ready_to_dispatch_cycles_sum": 3984,
+        "service_cycles_sum": 2240616,
+        "tasks": 64
+      },
+      "v": {
+        "allocator_busy_denials": 296,
+        "hbm_read_bytes": 8519680,
+        "hbm_write_bytes": 4096,
+        "ready_to_dispatch_cycles_sum": 1992,
+        "service_cycles_sum": 345036,
+        "tasks": 32
+      },
+      "wo": {
+        "allocator_busy_denials": 17,
+        "hbm_read_bytes": 33816576,
+        "hbm_write_bytes": 16384,
+        "ready_to_dispatch_cycles_sum": 3409,
+        "service_cycles_sum": 925305,
+        "tasks": 64
+      }
+    },
+    "writes_by_producer_and_destination": [
+      {
+        "bytes": 4096,
+        "destination": "K",
+        "producer": "K"
+      },
+      {
+        "bytes": 4096,
+        "destination": "V",
+        "producer": "V"
+      },
+      {
+        "bytes": 16384,
+        "destination": "attention",
+        "producer": "attention"
+      },
+      {
+        "bytes": 16384,
+        "destination": "down",
+        "producer": "down"
+      },
+      {
+        "bytes": 16384,
+        "destination": "embedding",
+        "producer": "embedding"
+      },
+      {
+        "bytes": 16384,
+        "destination": "finalnorm",
+        "producer": "finalnorm"
+      },
+      {
+        "bytes": 16384,
+        "destination": "residual2",
+        "producer": "finalnorm"
+      },
+      {
+        "bytes": 65536,
+        "destination": "gate",
+        "producer": "gate"
+      },
+      {
+        "bytes": 512,
+        "destination": "head0",
+        "producer": "head0"
+      },
+      {
+        "bytes": 512,
+        "destination": "head1",
+        "producer": "head1"
+      },
+      {
+        "bytes": 512,
+        "destination": "head10",
+        "producer": "head10"
+      },
+      {
+        "bytes": 512,
+        "destination": "head11",
+        "producer": "head11"
+      },
+      {
+        "bytes": 512,
+        "destination": "head12",
+        "producer": "head12"
+      },
+      {
+        "bytes": 512,
+        "destination": "head13",
+        "producer": "head13"
+      },
+      {
+        "bytes": 512,
+        "destination": "head14",
+        "producer": "head14"
+      },
+      {
+        "bytes": 512,
+        "destination": "head15",
+        "producer": "head15"
+      },
+      {
+        "bytes": 512,
+        "destination": "head16",
+        "producer": "head16"
+      },
+      {
+        "bytes": 512,
+        "destination": "head17",
+        "producer": "head17"
+      },
+      {
+        "bytes": 512,
+        "destination": "head18",
+        "producer": "head18"
+      },
+      {
+        "bytes": 512,
+        "destination": "head19",
+        "producer": "head19"
+      },
+      {
+        "bytes": 512,
+        "destination": "head2",
+        "producer": "head2"
+      },
+      {
+        "bytes": 512,
+        "destination": "head20",
+        "producer": "head20"
+      },
+      {
+        "bytes": 512,
+        "destination": "head21",
+        "producer": "head21"
+      },
+      {
+        "bytes": 512,
+        "destination": "head22",
+        "producer": "head22"
+      },
+      {
+        "bytes": 512,
+        "destination": "head23",
+        "producer": "head23"
+      },
+      {
+        "bytes": 512,
+        "destination": "head24",
+        "producer": "head24"
+      },
+      {
+        "bytes": 512,
+        "destination": "head25",
+        "producer": "head25"
+      },
+      {
+        "bytes": 512,
+        "destination": "head26",
+        "producer": "head26"
+      },
+      {
+        "bytes": 512,
+        "destination": "head27",
+        "producer": "head27"
+      },
+      {
+        "bytes": 512,
+        "destination": "head28",
+        "producer": "head28"
+      },
+      {
+        "bytes": 512,
+        "destination": "head29",
+        "producer": "head29"
+      },
+      {
+        "bytes": 512,
+        "destination": "head3",
+        "producer": "head3"
+      },
+      {
+        "bytes": 512,
+        "destination": "head30",
+        "producer": "head30"
+      },
+      {
+        "bytes": 512,
+        "destination": "head31",
+        "producer": "head31"
+      },
+      {
+        "bytes": 512,
+        "destination": "head4",
+        "producer": "head4"
+      },
+      {
+        "bytes": 512,
+        "destination": "head5",
+        "producer": "head5"
+      },
+      {
+        "bytes": 512,
+        "destination": "head6",
+        "producer": "head6"
+      },
+      {
+        "bytes": 512,
+        "destination": "head7",
+        "producer": "head7"
+      },
+      {
+        "bytes": 512,
+        "destination": "head8",
+        "producer": "head8"
+      },
+      {
+        "bytes": 512,
+        "destination": "head9",
+        "producer": "head9"
+      },
+      {
+        "bytes": 4096,
+        "destination": "k",
+        "producer": "k"
+      },
+      {
+        "bytes": 4096,
+        "destination": "kr",
+        "producer": "kr"
+      },
+      {
+        "bytes": 1026048,
+        "destination": "logits",
+        "producer": "logits"
+      },
+      {
+        "bytes": 278528,
+        "destination": "old",
+        "producer": "old"
+      },
+      {
+        "bytes": 278528,
+        "destination": "out",
+        "producer": "out"
+      },
+      {
+        "bytes": 262784,
+        "destination": "p",
+        "producer": "p"
+      },
+      {
+        "bytes": 278528,
+        "destination": "scale",
+        "producer": "p"
+      },
+      {
+        "bytes": 278528,
+        "destination": "pv",
+        "producer": "pv"
+      },
+      {
+        "bytes": 16384,
+        "destination": "q",
+        "producer": "q"
+      },
+      {
+        "bytes": 16384,
+        "destination": "qr",
+        "producer": "qr"
+      },
+      {
+        "bytes": 16384,
+        "destination": "rms1",
+        "producer": "rms1"
+      },
+      {
+        "bytes": 16384,
+        "destination": "residual1",
+        "producer": "rms2"
+      },
+      {
+        "bytes": 16384,
+        "destination": "rms2",
+        "producer": "rms2"
+      },
+      {
+        "bytes": 525568,
+        "destination": "score",
+        "producer": "score"
+      },
+      {
+        "bytes": 65536,
+        "destination": "swiglu",
+        "producer": "swiglu"
+      },
+      {
+        "bytes": 16,
+        "destination": "token",
+        "producer": "token"
+      },
+      {
+        "bytes": 65536,
+        "destination": "up",
+        "producer": "up"
+      },
+      {
+        "bytes": 4096,
+        "destination": "v",
+        "producer": "v"
+      },
+      {
+        "bytes": 16384,
+        "destination": "wo",
+        "producer": "wo"
+      }
+    ]
+  },
+  "Ours-SW-mixed-scatter": {
+    "lm_head_latest_retirement_by_step": {
+      "1": {
+        "dispatch_offset_cycles": 719089,
+        "dispatch_to_worker_cycles": 8,
+        "ready_offset_cycles": 719001,
+        "ready_to_dispatch_cycles": 88,
+        "span_cycles": 930325,
+        "task": 30607,
+        "worker": 0,
+        "worker_service_cycles": 211220,
+        "worker_to_retire_cycles": 8
+      },
+      "2": {
+        "dispatch_offset_cycles": 728172,
+        "dispatch_to_worker_cycles": 8,
+        "ready_offset_cycles": 728084,
+        "ready_to_dispatch_cycles": 88,
+        "span_cycles": 944531,
+        "task": 33589,
+        "worker": 0,
+        "worker_service_cycles": 216343,
+        "worker_to_retire_cycles": 8
+      },
+      "3": {
+        "dispatch_offset_cycles": 712485,
+        "dispatch_to_worker_cycles": 11,
+        "ready_offset_cycles": 712430,
+        "ready_to_dispatch_cycles": 55,
+        "span_cycles": 923355,
+        "task": 36584,
+        "worker": 13,
+        "worker_service_cycles": 210848,
+        "worker_to_retire_cycles": 11
+      },
+      "4": {
+        "dispatch_offset_cycles": 736681,
+        "dispatch_to_worker_cycles": 8,
+        "ready_offset_cycles": 736593,
+        "ready_to_dispatch_cycles": 88,
+        "span_cycles": 946683,
+        "task": 39565,
+        "worker": 12,
+        "worker_service_cycles": 209986,
+        "worker_to_retire_cycles": 8
+      }
+    },
+    "lm_head_planned_workspace_bindings": [],
+    "lm_head_span_components_mean": {
+      "dispatch_offset_cycles": 724106.75,
+      "dispatch_to_worker_cycles": 8.75,
+      "ready_offset_cycles": 724027,
+      "ready_to_dispatch_cycles": 79.75,
+      "span_cycles": 936223.5,
+      "worker_service_cycles": 212099.25,
+      "worker_to_retire_cycles": 8.75
+    },
+    "metrics": {
+      "K": {
+        "allocator_busy_denials": 160,
+        "hbm_read_bytes": 4096,
+        "hbm_write_bytes": 4096,
+        "ready_to_dispatch_cycles_sum": 160,
+        "service_cycles_sum": 5802,
+        "tasks": 32
+      },
+      "V": {
+        "allocator_busy_denials": 160,
+        "hbm_read_bytes": 4096,
+        "hbm_write_bytes": 4096,
+        "ready_to_dispatch_cycles_sum": 160,
+        "service_cycles_sum": 5954,
+        "tasks": 32
+      },
+      "attention": {
+        "allocator_busy_denials": 224,
+        "hbm_read_bytes": 16384,
+        "hbm_write_bytes": 16384,
+        "ready_to_dispatch_cycles_sum": 224,
+        "service_cycles_sum": 21223,
+        "tasks": 128
+      },
+      "commit": {
+        "allocator_busy_denials": 20,
+        "hbm_read_bytes": 0,
+        "hbm_write_bytes": 0,
+        "ready_to_dispatch_cycles_sum": 20,
+        "service_cycles_sum": 0,
+        "tasks": 32
+      },
+      "down": {
+        "allocator_busy_denials": 37,
+        "hbm_read_bytes": 135266304,
+        "hbm_write_bytes": 16384,
+        "ready_to_dispatch_cycles_sum": 3429,
+        "service_cycles_sum": 3876693,
+        "tasks": 64
+      },
+      "embedding": {
+        "allocator_busy_denials": 15,
+        "hbm_read_bytes": 16400,
+        "hbm_write_bytes": 16384,
+        "ready_to_dispatch_cycles_sum": 15,
+        "service_cycles_sum": 1543,
+        "tasks": 4
+      },
+      "finalnorm": {
+        "allocator_busy_denials": 105,
+        "hbm_read_bytes": 49152,
+        "hbm_write_bytes": 32768,
+        "ready_to_dispatch_cycles_sum": 105,
+        "service_cycles_sum": 44952,
+        "tasks": 4
+      },
+      "gate": {
+        "allocator_busy_denials": 20,
+        "hbm_read_bytes": 134479872,
+        "hbm_write_bytes": 65536,
+        "ready_to_dispatch_cycles_sum": 3412,
+        "service_cycles_sum": 2598794,
+        "tasks": 64
+      },
+      "head0": {
+        "allocator_busy_denials": 20,
+        "hbm_read_bytes": 512,
+        "hbm_write_bytes": 512,
+        "ready_to_dispatch_cycles_sum": 20,
+        "service_cycles_sum": 831,
+        "tasks": 4
+      },
+      "head1": {
+        "allocator_busy_denials": 8,
+        "hbm_read_bytes": 512,
+        "hbm_write_bytes": 512,
+        "ready_to_dispatch_cycles_sum": 8,
+        "service_cycles_sum": 820,
+        "tasks": 4
+      },
+      "head10": {
+        "allocator_busy_denials": 0,
+        "hbm_read_bytes": 512,
+        "hbm_write_bytes": 512,
+        "ready_to_dispatch_cycles_sum": 0,
+        "service_cycles_sum": 781,
+        "tasks": 4
+      },
+      "head11": {
+        "allocator_busy_denials": 0,
+        "hbm_read_bytes": 512,
+        "hbm_write_bytes": 512,
+        "ready_to_dispatch_cycles_sum": 0,
+        "service_cycles_sum": 797,
+        "tasks": 4
+      },
+      "head12": {
+        "allocator_busy_denials": 20,
+        "hbm_read_bytes": 512,
+        "hbm_write_bytes": 512,
+        "ready_to_dispatch_cycles_sum": 20,
+        "service_cycles_sum": 843,
+        "tasks": 4
+      },
+      "head13": {
+        "allocator_busy_denials": 8,
+        "hbm_read_bytes": 512,
+        "hbm_write_bytes": 512,
+        "ready_to_dispatch_cycles_sum": 8,
+        "service_cycles_sum": 907,
+        "tasks": 4
+      },
+      "head14": {
+        "allocator_busy_denials": 0,
+        "hbm_read_bytes": 512,
+        "hbm_write_bytes": 512,
+        "ready_to_dispatch_cycles_sum": 0,
+        "service_cycles_sum": 809,
+        "tasks": 4
+      },
+      "head15": {
+        "allocator_busy_denials": 0,
+        "hbm_read_bytes": 512,
+        "hbm_write_bytes": 512,
+        "ready_to_dispatch_cycles_sum": 0,
+        "service_cycles_sum": 755,
+        "tasks": 4
+      },
+      "head16": {
+        "allocator_busy_denials": 20,
+        "hbm_read_bytes": 512,
+        "hbm_write_bytes": 512,
+        "ready_to_dispatch_cycles_sum": 20,
+        "service_cycles_sum": 641,
+        "tasks": 4
+      },
+      "head17": {
+        "allocator_busy_denials": 8,
+        "hbm_read_bytes": 512,
+        "hbm_write_bytes": 512,
+        "ready_to_dispatch_cycles_sum": 8,
+        "service_cycles_sum": 742,
+        "tasks": 4
+      },
+      "head18": {
+        "allocator_busy_denials": 0,
+        "hbm_read_bytes": 512,
+        "hbm_write_bytes": 512,
+        "ready_to_dispatch_cycles_sum": 0,
+        "service_cycles_sum": 646,
+        "tasks": 4
+      },
+      "head19": {
+        "allocator_busy_denials": 0,
+        "hbm_read_bytes": 512,
+        "hbm_write_bytes": 512,
+        "ready_to_dispatch_cycles_sum": 0,
+        "service_cycles_sum": 628,
+        "tasks": 4
+      },
+      "head2": {
+        "allocator_busy_denials": 0,
+        "hbm_read_bytes": 512,
+        "hbm_write_bytes": 512,
+        "ready_to_dispatch_cycles_sum": 0,
+        "service_cycles_sum": 771,
+        "tasks": 4
+      },
+      "head20": {
+        "allocator_busy_denials": 20,
+        "hbm_read_bytes": 512,
+        "hbm_write_bytes": 512,
+        "ready_to_dispatch_cycles_sum": 20,
+        "service_cycles_sum": 852,
+        "tasks": 4
+      },
+      "head21": {
+        "allocator_busy_denials": 8,
+        "hbm_read_bytes": 512,
+        "hbm_write_bytes": 512,
+        "ready_to_dispatch_cycles_sum": 8,
+        "service_cycles_sum": 700,
+        "tasks": 4
+      },
+      "head22": {
+        "allocator_busy_denials": 0,
+        "hbm_read_bytes": 512,
+        "hbm_write_bytes": 512,
+        "ready_to_dispatch_cycles_sum": 0,
+        "service_cycles_sum": 646,
+        "tasks": 4
+      },
+      "head23": {
+        "allocator_busy_denials": 0,
+        "hbm_read_bytes": 512,
+        "hbm_write_bytes": 512,
+        "ready_to_dispatch_cycles_sum": 0,
+        "service_cycles_sum": 647,
+        "tasks": 4
+      },
+      "head24": {
+        "allocator_busy_denials": 20,
+        "hbm_read_bytes": 512,
+        "hbm_write_bytes": 512,
+        "ready_to_dispatch_cycles_sum": 20,
+        "service_cycles_sum": 670,
+        "tasks": 4
+      },
+      "head25": {
+        "allocator_busy_denials": 8,
+        "hbm_read_bytes": 512,
+        "hbm_write_bytes": 512,
+        "ready_to_dispatch_cycles_sum": 8,
+        "service_cycles_sum": 921,
+        "tasks": 4
+      },
+      "head26": {
+        "allocator_busy_denials": 0,
+        "hbm_read_bytes": 512,
+        "hbm_write_bytes": 512,
+        "ready_to_dispatch_cycles_sum": 0,
+        "service_cycles_sum": 712,
+        "tasks": 4
+      },
+      "head27": {
+        "allocator_busy_denials": 0,
+        "hbm_read_bytes": 512,
+        "hbm_write_bytes": 512,
+        "ready_to_dispatch_cycles_sum": 0,
+        "service_cycles_sum": 583,
+        "tasks": 4
+      },
+      "head28": {
+        "allocator_busy_denials": 20,
+        "hbm_read_bytes": 512,
+        "hbm_write_bytes": 512,
+        "ready_to_dispatch_cycles_sum": 20,
+        "service_cycles_sum": 683,
+        "tasks": 4
+      },
+      "head29": {
+        "allocator_busy_denials": 8,
+        "hbm_read_bytes": 512,
+        "hbm_write_bytes": 512,
+        "ready_to_dispatch_cycles_sum": 8,
+        "service_cycles_sum": 701,
+        "tasks": 4
+      },
+      "head3": {
+        "allocator_busy_denials": 0,
+        "hbm_read_bytes": 512,
+        "hbm_write_bytes": 512,
+        "ready_to_dispatch_cycles_sum": 0,
+        "service_cycles_sum": 710,
+        "tasks": 4
+      },
+      "head30": {
+        "allocator_busy_denials": 0,
+        "hbm_read_bytes": 512,
+        "hbm_write_bytes": 512,
+        "ready_to_dispatch_cycles_sum": 0,
+        "service_cycles_sum": 672,
+        "tasks": 4
+      },
+      "head31": {
+        "allocator_busy_denials": 0,
+        "hbm_read_bytes": 512,
+        "hbm_write_bytes": 512,
+        "ready_to_dispatch_cycles_sum": 0,
+        "service_cycles_sum": 677,
+        "tasks": 4
+      },
+      "head4": {
+        "allocator_busy_denials": 20,
+        "hbm_read_bytes": 512,
+        "hbm_write_bytes": 512,
+        "ready_to_dispatch_cycles_sum": 20,
+        "service_cycles_sum": 945,
+        "tasks": 4
+      },
+      "head5": {
+        "allocator_busy_denials": 8,
+        "hbm_read_bytes": 512,
+        "hbm_write_bytes": 512,
+        "ready_to_dispatch_cycles_sum": 8,
+        "service_cycles_sum": 754,
+        "tasks": 4
+      },
+      "head6": {
+        "allocator_busy_denials": 0,
+        "hbm_read_bytes": 512,
+        "hbm_write_bytes": 512,
+        "ready_to_dispatch_cycles_sum": 0,
+        "service_cycles_sum": 740,
+        "tasks": 4
+      },
+      "head7": {
+        "allocator_busy_denials": 0,
+        "hbm_read_bytes": 512,
+        "hbm_write_bytes": 512,
+        "ready_to_dispatch_cycles_sum": 0,
+        "service_cycles_sum": 806,
+        "tasks": 4
+      },
+      "head8": {
+        "allocator_busy_denials": 20,
+        "hbm_read_bytes": 512,
+        "hbm_write_bytes": 512,
+        "ready_to_dispatch_cycles_sum": 20,
+        "service_cycles_sum": 732,
+        "tasks": 4
+      },
+      "head9": {
+        "allocator_busy_denials": 8,
+        "hbm_read_bytes": 512,
+        "hbm_write_bytes": 512,
+        "ready_to_dispatch_cycles_sum": 8,
+        "service_cycles_sum": 747,
+        "tasks": 4
+      },
+      "k": {
+        "allocator_busy_denials": 296,
+        "hbm_read_bytes": 8519680,
+        "hbm_write_bytes": 4096,
+        "ready_to_dispatch_cycles_sum": 1992,
+        "service_cycles_sum": 350558,
+        "tasks": 32
+      },
+      "kr": {
+        "allocator_busy_denials": 140,
+        "hbm_read_bytes": 8192,
+        "hbm_write_bytes": 4096,
+        "ready_to_dispatch_cycles_sum": 140,
+        "service_cycles_sum": 10875,
+        "tasks": 32
+      },
+      "logits": {
+        "allocator_busy_denials": 612,
+        "hbm_read_bytes": 2101870592,
+        "hbm_write_bytes": 1026048,
+        "ready_to_dispatch_cycles_sum": 7396,
+        "service_cycles_sum": 49607096,
+        "tasks": 128
+      },
+      "old": {
+        "allocator_busy_denials": 24252,
+        "hbm_read_bytes": 557056,
+        "hbm_write_bytes": 278528,
+        "ready_to_dispatch_cycles_sum": 24252,
+        "service_cycles_sum": 737048,
+        "tasks": 2176
+      },
+      "out": {
+        "allocator_busy_denials": 3820,
+        "hbm_read_bytes": 557056,
+        "hbm_write_bytes": 278528,
+        "ready_to_dispatch_cycles_sum": 3820,
+        "service_cycles_sum": 645693,
+        "tasks": 2176
+      },
+      "p": {
+        "allocator_busy_denials": 24696,
+        "hbm_read_bytes": 525568,
+        "hbm_write_bytes": 541312,
+        "ready_to_dispatch_cycles_sum": 42104,
+        "service_cycles_sum": 1525102,
+        "tasks": 2176
+      },
+      "pv": {
+        "allocator_busy_denials": 8145,
+        "hbm_read_bytes": 17080960,
+        "hbm_write_bytes": 278528,
+        "ready_to_dispatch_cycles_sum": 171345,
+        "service_cycles_sum": 1071600,
+        "tasks": 2176
+      },
+      "q": {
+        "allocator_busy_denials": 25,
+        "hbm_read_bytes": 33816576,
+        "hbm_write_bytes": 16384,
+        "ready_to_dispatch_cycles_sum": 3417,
+        "service_cycles_sum": 936324,
+        "tasks": 64
+      },
+      "qr": {
+        "allocator_busy_denials": 760,
+        "hbm_read_bytes": 32768,
+        "hbm_write_bytes": 16384,
+        "ready_to_dispatch_cycles_sum": 760,
+        "service_cycles_sum": 43550,
+        "tasks": 128
+      },
+      "rms1": {
+        "allocator_busy_denials": 27,
+        "hbm_read_bytes": 32768,
+        "hbm_write_bytes": 16384,
+        "ready_to_dispatch_cycles_sum": 27,
+        "service_cycles_sum": 43318,
+        "tasks": 4
+      },
+      "rms2": {
+        "allocator_busy_denials": 0,
+        "hbm_read_bytes": 49152,
+        "hbm_write_bytes": 32768,
+        "ready_to_dispatch_cycles_sum": 0,
+        "service_cycles_sum": 45095,
+        "tasks": 4
+      },
+      "score": {
+        "allocator_busy_denials": 3711,
+        "hbm_read_bytes": 17096704,
+        "hbm_write_bytes": 525568,
+        "ready_to_dispatch_cycles_sum": 166911,
+        "service_cycles_sum": 1077627,
+        "tasks": 2176
+      },
+      "swiglu": {
+        "allocator_busy_denials": 71,
+        "hbm_read_bytes": 131072,
+        "hbm_write_bytes": 65536,
+        "ready_to_dispatch_cycles_sum": 71,
+        "service_cycles_sum": 17524,
+        "tasks": 4
+      },
+      "token": {
+        "allocator_busy_denials": 72,
+        "hbm_read_bytes": 1026048,
+        "hbm_write_bytes": 16,
+        "ready_to_dispatch_cycles_sum": 72,
+        "service_cycles_sum": 5354,
+        "tasks": 4
+      },
+      "up": {
+        "allocator_busy_denials": 591,
+        "hbm_read_bytes": 134479872,
+        "hbm_write_bytes": 65536,
+        "ready_to_dispatch_cycles_sum": 3983,
+        "service_cycles_sum": 2306941,
+        "tasks": 64
+      },
+      "v": {
+        "allocator_busy_denials": 296,
+        "hbm_read_bytes": 8519680,
+        "hbm_write_bytes": 4096,
+        "ready_to_dispatch_cycles_sum": 1992,
+        "service_cycles_sum": 348096,
+        "tasks": 32
+      },
+      "wo": {
+        "allocator_busy_denials": 17,
+        "hbm_read_bytes": 33816576,
+        "hbm_write_bytes": 16384,
+        "ready_to_dispatch_cycles_sum": 3409,
+        "service_cycles_sum": 935593,
+        "tasks": 64
+      }
+    },
+    "writes_by_producer_and_destination": [
+      {
+        "bytes": 4096,
+        "destination": "K",
+        "producer": "K"
+      },
+      {
+        "bytes": 4096,
+        "destination": "V",
+        "producer": "V"
+      },
+      {
+        "bytes": 16384,
+        "destination": "attention",
+        "producer": "attention"
+      },
+      {
+        "bytes": 16384,
+        "destination": "down",
+        "producer": "down"
+      },
+      {
+        "bytes": 16384,
+        "destination": "embedding",
+        "producer": "embedding"
+      },
+      {
+        "bytes": 16384,
+        "destination": "finalnorm",
+        "producer": "finalnorm"
+      },
+      {
+        "bytes": 16384,
+        "destination": "residual2",
+        "producer": "finalnorm"
+      },
+      {
+        "bytes": 65536,
+        "destination": "gate",
+        "producer": "gate"
+      },
+      {
+        "bytes": 512,
+        "destination": "head0",
+        "producer": "head0"
+      },
+      {
+        "bytes": 512,
+        "destination": "head1",
+        "producer": "head1"
+      },
+      {
+        "bytes": 512,
+        "destination": "head10",
+        "producer": "head10"
+      },
+      {
+        "bytes": 512,
+        "destination": "head11",
+        "producer": "head11"
+      },
+      {
+        "bytes": 512,
+        "destination": "head12",
+        "producer": "head12"
+      },
+      {
+        "bytes": 512,
+        "destination": "head13",
+        "producer": "head13"
+      },
+      {
+        "bytes": 512,
+        "destination": "head14",
+        "producer": "head14"
+      },
+      {
+        "bytes": 512,
+        "destination": "head15",
+        "producer": "head15"
+      },
+      {
+        "bytes": 512,
+        "destination": "head16",
+        "producer": "head16"
+      },
+      {
+        "bytes": 512,
+        "destination": "head17",
+        "producer": "head17"
+      },
+      {
+        "bytes": 512,
+        "destination": "head18",
+        "producer": "head18"
+      },
+      {
+        "bytes": 512,
+        "destination": "head19",
+        "producer": "head19"
+      },
+      {
+        "bytes": 512,
+        "destination": "head2",
+        "producer": "head2"
+      },
+      {
+        "bytes": 512,
+        "destination": "head20",
+        "producer": "head20"
+      },
+      {
+        "bytes": 512,
+        "destination": "head21",
+        "producer": "head21"
+      },
+      {
+        "bytes": 512,
+        "destination": "head22",
+        "producer": "head22"
+      },
+      {
+        "bytes": 512,
+        "destination": "head23",
+        "producer": "head23"
+      },
+      {
+        "bytes": 512,
+        "destination": "head24",
+        "producer": "head24"
+      },
+      {
+        "bytes": 512,
+        "destination": "head25",
+        "producer": "head25"
+      },
+      {
+        "bytes": 512,
+        "destination": "head26",
+        "producer": "head26"
+      },
+      {
+        "bytes": 512,
+        "destination": "head27",
+        "producer": "head27"
+      },
+      {
+        "bytes": 512,
+        "destination": "head28",
+        "producer": "head28"
+      },
+      {
+        "bytes": 512,
+        "destination": "head29",
+        "producer": "head29"
+      },
+      {
+        "bytes": 512,
+        "destination": "head3",
+        "producer": "head3"
+      },
+      {
+        "bytes": 512,
+        "destination": "head30",
+        "producer": "head30"
+      },
+      {
+        "bytes": 512,
+        "destination": "head31",
+        "producer": "head31"
+      },
+      {
+        "bytes": 512,
+        "destination": "head4",
+        "producer": "head4"
+      },
+      {
+        "bytes": 512,
+        "destination": "head5",
+        "producer": "head5"
+      },
+      {
+        "bytes": 512,
+        "destination": "head6",
+        "producer": "head6"
+      },
+      {
+        "bytes": 512,
+        "destination": "head7",
+        "producer": "head7"
+      },
+      {
+        "bytes": 512,
+        "destination": "head8",
+        "producer": "head8"
+      },
+      {
+        "bytes": 512,
+        "destination": "head9",
+        "producer": "head9"
+      },
+      {
+        "bytes": 4096,
+        "destination": "k",
+        "producer": "k"
+      },
+      {
+        "bytes": 4096,
+        "destination": "kr",
+        "producer": "kr"
+      },
+      {
+        "bytes": 1026048,
+        "destination": "logits",
+        "producer": "logits"
+      },
+      {
+        "bytes": 278528,
+        "destination": "old",
+        "producer": "old"
+      },
+      {
+        "bytes": 278528,
+        "destination": "out",
+        "producer": "out"
+      },
+      {
+        "bytes": 262784,
+        "destination": "p",
+        "producer": "p"
+      },
+      {
+        "bytes": 278528,
+        "destination": "scale",
+        "producer": "p"
+      },
+      {
+        "bytes": 278528,
+        "destination": "pv",
+        "producer": "pv"
+      },
+      {
+        "bytes": 16384,
+        "destination": "q",
+        "producer": "q"
+      },
+      {
+        "bytes": 16384,
+        "destination": "qr",
+        "producer": "qr"
+      },
+      {
+        "bytes": 16384,
+        "destination": "rms1",
+        "producer": "rms1"
+      },
+      {
+        "bytes": 16384,
+        "destination": "residual1",
+        "producer": "rms2"
+      },
+      {
+        "bytes": 16384,
+        "destination": "rms2",
+        "producer": "rms2"
+      },
+      {
+        "bytes": 525568,
+        "destination": "score",
+        "producer": "score"
+      },
+      {
+        "bytes": 65536,
+        "destination": "swiglu",
+        "producer": "swiglu"
+      },
+      {
+        "bytes": 16,
+        "destination": "token",
+        "producer": "token"
+      },
+      {
+        "bytes": 65536,
+        "destination": "up",
+        "producer": "up"
+      },
+      {
+        "bytes": 4096,
+        "destination": "v",
+        "producer": "v"
+      },
+      {
+        "bytes": 16384,
+        "destination": "wo",
+        "producer": "wo"
+      }
+    ]
+  }
+}

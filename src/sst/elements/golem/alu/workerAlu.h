@@ -6,6 +6,8 @@
 #include <deque>
 #include <map>
 #include <stdexcept>
+#include <string_view>
+#include <string>
 #include <vector>
 #include <cmath>
 #include <sst/elements/golem/sfu/hardware_pipeline.h>
@@ -15,6 +17,12 @@ enum class AluOp : uint8_t { Add, Sub, Mul, Fma, Compare, Max, Min, Neg, Abs, Co
 // Worker-owned execution resources. No SST VPU component and no SFU ownership.
 // Requests are already operand-ready finite beats. Reservations can cover several
 // lane waves; result visibility waits for fixed shared writeback bandwidth.
+inline bool rtlSfuTiming(std::string_view profile) {
+    if (profile == "legacy") return false;
+    if (profile == "rtl_v1") return true;
+    throw std::invalid_argument("unknown sfu_timing_profile");
+}
+
 class WorkerAlu {
 public:
     struct Config {
@@ -26,6 +34,23 @@ public:
         uint64_t ii=1;
         std::array<uint64_t,size_t(AluOp::Count)> latency{{3,3,3,3,1,1,1,1,1}};
     };
+    template<class Params>
+    static Config hybridConfig(const Params& params, bool rtl) {
+        Config c;
+        c.explicitLinks = c.dependencySchedule = true;
+        c.lanes = params.template find<size_t>("worker_alu_lanes", 32);
+        c.issuePerCycle = params.template find<size_t>("worker_alu_issue_width", rtl ? 32 : 64);
+        c.readOperandsPerCycle = params.template find<size_t>("worker_alu_read_operands", rtl ? 96 : 128);
+        c.writeResultsPerCycle = params.template find<size_t>("worker_alu_write_results", rtl ? 32 : 128);
+        c.ii = params.template find<uint64_t>("worker_alu_ii", 1);
+        c.toSfuBytesPerCycle = params.template find<size_t>("worker_alu_to_sfu_bpc", 256);
+        c.fromSfuBytesPerCycle = params.template find<size_t>("worker_alu_from_sfu_bpc", 256);
+        for (size_t i = 0; i < c.latency.size(); ++i) {
+            const auto key = std::string("worker_alu_latency_") + name(AluOp(i));
+            c.latency[i] = params.template find<uint64_t>(key, rtl ? (i < 4 ? 9 : 3) : c.latency[i]);
+        }
+        return c;
+    }
     struct Lane {uint64_t next=0; std::deque<uint64_t> done; uint64_t issued=0;};
     struct Grant {uint64_t first=0,lastIssue=0,done=0;size_t elements=0;};
     explicit WorkerAlu(const Config& c):cfg(c),lanes(c.lanes) {

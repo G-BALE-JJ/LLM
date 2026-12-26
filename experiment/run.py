@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+from contextlib import ExitStack
 from pathlib import Path
 import argparse
 import csv
@@ -48,7 +49,11 @@ def validate(path, *, assembled=None):
     if manifest['config'].get('optimized_dataflow') and manifest.get('dataflow',{}).get('resident_outputs'):
         from resident_evidence import overlay
         actual=overlay(path,actual)
-    if len(actual)!=len(expected):raise AssertionError('HBM image size differs')
+    panel_size = manifest.get('decode_panel_hbm_size')
+    if panel_size is None:
+        if len(actual)!=len(expected):raise AssertionError('HBM image size differs')
+    elif not manifest['config'].get('decode_gqa_panel') or not len(expected)<=len(actual)==panel_size:
+        raise AssertionError('Decode panel physical views exceed the initialized HBM image')
     failures=[];maximum=0.;checked=0;bitwise=0
     # A static layout may alias an elided copy to its actual destination.
     # Keep the original check, shape, dtype and independent oracle address.
@@ -114,6 +119,46 @@ def prepare_hbm(path,size,node_bytes=128<<20):
     finally:
         for f in files:f.close()
 
+def prepare_private_hbm(path, size, node_bytes, *, shared_init=None):
+    """Create sparse node images and verify private output bytes before SST maps them."""
+    if size > 4 * node_bytes or node_bytes % 4096:
+        raise ValueError('Invalid node capacity')
+    with ExitStack() as stack:
+        source = stack.enter_context((path / 'program.bin').open('rb'))
+        source.seek(32)
+        pairs = []
+        for node in range(4):
+            pair = []
+            for kind in ('init', 'out'):
+                target = path / f'hbm_{kind}_node{node}.bin'
+                if shared_init is not None and kind == 'init':
+                    os.link(shared_init / target.name, target)
+                    continue
+                stream = stack.enter_context(open(target, 'xb', opener=lambda p, flags: os.open(p, flags, 0o600)))
+                stream.truncate(node_bytes)
+                pair.append(stream)
+            pairs.append(pair)
+        for offset in range(0, size, 4096):
+            count = min(size - offset, 4096)
+            page = source.read(count)
+            if len(page) != count:
+                raise ValueError('Truncated program image')
+            if page.strip(b'\0'):
+                for stream in pairs[(offset // 4096) % 4]:
+                    stream.seek((offset // 16384) * 4096)
+                    stream.write(page)
+    for node in range(4):
+        with (path / f'hbm_init_node{node}.bin').open('rb') as initial, \
+                (path / f'hbm_out_node{node}.bin').open('rb') as actual:
+            while block := initial.read(4 << 20):
+                if actual.read(len(block)) != block:
+                    raise ValueError(f'Private backing differs at node {node}')
+    with (path / 'host_backing.json').open('x') as record:
+        json.dump(dict(method='private preinitialized mmap', bytes_per_node=node_bytes,
+                       shared_init=shared_init is not None, byte_equal_before_load=True), record, indent=2, sort_keys=True)
+        record.write('\n')
+
+
 def assemble_nodes(path, size):
     """Interleave physical pages in RAM for validation, retaining all four raw files."""
     import hashlib
@@ -150,7 +195,9 @@ def run(managers=1,prompt=17,decode=2,layers=1,heads=4,kv_heads=2,seed=11,out=No
     program=Program(managers=managers,prompt=prompt,decode=decode,layers=layers,heads=heads,kv_heads=kv_heads,seed=seed,**kwargs).build()
     return run_prepared(program,path,backend,sim_timeout=sim_timeout,max_cycles=max_cycles)
 
-def run_prepared(program,path,backend='real',validator=validate,sim_timeout=600,max_cycles=100000000,*,nodes_only=False):
+def run_prepared(program,path,backend='real',validator=validate,sim_timeout=600,max_cycles=100000000,*,
+                 nodes_only=False,compact_hbm=False):
+    nodes_only = nodes_only or compact_hbm
     if nodes_only and (backend!='real' or validator is not validate or program.config.get('persistent_q_packed')):
         raise ValueError('In-memory assembly requires standard real validation without Q postprocessing')
     wall_start=time.perf_counter()
@@ -186,9 +233,13 @@ def run_prepared(program,path,backend='real',validator=validate,sim_timeout=600,
             '-I' + str(ROOT / 'src'), str(ROOT / 'software/native/apps/prefill_guest.cpp'),
             '-o', str(path / 'prefill_guest')], check=True)
     record_provenance(path,libraries,backend)
-    if backend=='real':prepare_hbm(path,len(program.initial),program.config.get('hbm_node_mib',128)<<20)
+    if backend=='real':
+        prepare_backing = prepare_private_hbm if compact_hbm else prepare_hbm
+        prepare_backing(path,len(program.initial),program.config.get('hbm_node_mib',128)<<20)
     configuration='real_config.py' if backend=='real' else 'sst_config.py' 
     env=dict(os.environ,HYBRID_MANAGERS=str(program.config['managers']),HYBRID_PROGRAM=str(image),HYBRID_OUTPUT=str(path/'output.bin'),HYBRID_TRACE=str(path/'trace.csv'),HYBRID_EVENTS=str(path/'events.csv'))
+    if compact_hbm:
+        env['HYBRID_PRIVATE_BACKING']='1'
     if os.environ.get('GOLEM_LTCM_PROFILE') == 'shadow':
         env['GOLEM_LTCM_BLOCK_TRACE']=str(path/'ltcm_blocks.bin')
     if program.config.get('retain_prefill_input'):

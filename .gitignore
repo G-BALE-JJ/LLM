@@ -139,6 +139,7 @@ baseline/attention_cluster_8qk_8pv/.all_gemm_reuse_runner_*/
 
 # Hybrid experiment build and output
 /experiment/build_attention*/
+/experiment/artifacts/
 /experiment/results/
 /core
 /core.*

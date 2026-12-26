@@ -31,6 +31,7 @@ public:
         unsigned segments = 8;
         uint64_t extendHandle = 0;
         bool borrow = false;
+        int8_t lease = -1; // Index in the manager-local workspace table.
     };
     struct Span {
         size_t physical;
@@ -39,7 +40,7 @@ public:
 
     LTCMManager(ComponentId_t id, Params& params) : SubComponent(id) {}
 
-    enum class ReserveResult { Granted, Busy, Directory, Pages, Segments };
+    enum class ReserveResult { Granted, Busy, Directory, Pages, Segments, Invalid };
     enum class DirectoryLimit { Physical, Workspace, Headroom };
     enum class Progress { Check, Protect, Claim };
     struct Available {
@@ -60,7 +61,14 @@ public:
                          size_t pageHeadroom, size_t directoryHeadroom,
                          std::vector<uint64_t>& handles, uint64_t& grantCycle,
                          const std::vector<Request>& progress = {},
-                         Progress mode = Progress::Check) = 0;
+                         Progress mode = Progress::Check, size_t minimumPages = 0) = 0;
+    struct LeaseStats {
+        uint64_t hits = 0, cold = 0, parks = 0, evictions = 0, drains = 0;
+    };
+    virtual bool workspaceReuseEnabled() const { return false; }
+    virtual bool requestWorkspaceDrain() { return false; }
+    virtual bool workspaceDrainPending() const { return false; }
+    virtual LeaseStats workspaceStats() const { return {}; }
     virtual bool hasReclaimableObject() const = 0;
     virtual size_t allocationPageBytes() const = 0;
     virtual size_t directoryEntries() const = 0;
@@ -93,6 +101,7 @@ public:
         {"page_bytes", "Allocation frame size in bytes", "4096"},
         {"directory_entries", "Number of active object slots", "64"},
         {"length_encoding", "Object length representation (bytes or tail)", "bytes"},
+        {"slot_reuse_enable", "Model the validated 16-entry compiler-numbered lease table", "0"},
         {"rtl_direct", "Compatibility preset for stream with single-page commit", "0"},
         {"single_page_commit", "Commit eligible CHECK descriptors early (defaults to rtl_direct)", "0"},
         {"rtl_stream", "One ordered all-segment translation per cycle", "1"},
@@ -107,7 +116,11 @@ public:
                  size_t pageHeadroom, size_t directoryHeadroom,
                  std::vector<uint64_t>& handles, uint64_t& grantCycle,
                  const std::vector<Request>& progress = {},
-                 Progress mode = Progress::Check) override;
+                 Progress mode = Progress::Check, size_t minimumPages = 0) override;
+    bool workspaceReuseEnabled() const override { return reuseEnabled_; }
+    bool requestWorkspaceDrain() override;
+    bool workspaceDrainPending() const override { return drainPending_; }
+    LeaseStats workspaceStats() const override { return leases_; }
     bool hasReclaimableObject() const override;
     Available available() const override;
     size_t allocationPageBytes() const override { return pageBytes_; }
@@ -115,10 +128,16 @@ public:
     uint64_t reclaimedFrames() const override { return reclaimedFrames_; }
     DirectoryLimit directoryLimit() const override { return directoryLimit_; }
     size_t liveDmaEntries() const override { return liveDmaEntries_; }
-    bool canReserve() const override {
-        return (split_ || issueEdge()) && cycle_ >= allocationAvailable_ &&
-               (!rtlTiming_ || !reclaimedThisCycle_) && !retiring_;
+    enum class ReserveBlock { None, IssueEdge, PendingAllocation, ReclaimCommit, Retiring };
+    ReserveBlock reserveBlock() const {
+        if (drainPending_ || evictionPending_ || victim_ >= 0) return ReserveBlock::Retiring;
+        if (!split_ && !issueEdge()) return ReserveBlock::IssueEdge;
+        if (cycle_ < allocationAvailable_) return ReserveBlock::PendingAllocation;
+        if (rtlTiming_ && reclaimedThisCycle_) return ReserveBlock::ReclaimCommit;
+        if (retiring_) return ReserveBlock::Retiring;
+        return ReserveBlock::None;
     }
+    bool canReserve() const override { return reserveBlock() == ReserveBlock::None; }
     bool valid(uint64_t handle, size_t bytes) const override;
     bool allocated(uint64_t handle) const override { return lookup(handle) != nullptr; }
     bool ready(uint64_t handle) const override;
@@ -149,6 +168,8 @@ private:
         unsigned count = 0;
         uint64_t retireAfter = 0;
         bool closing = false;
+        bool parked = false;
+        int8_t lease = -1;
         Use use = Use::DMA;
         std::array<Run, 8> runs{};
     };
@@ -180,6 +201,22 @@ private:
     DirectoryLimit directoryLimit_ = DirectoryLimit::Physical;
     std::array<CacheEntry, 4> cache_{};
     unsigned replace_ = 0;
+    static constexpr size_t leaseEntries = 16;
+    std::array<int, leaseEntries> leaseDirectory_{};
+    bool reuseEnabled_;
+    LeaseStats leases_;
+    uint64_t nextLeasePark_ = UINT64_MAX;
+    uint64_t nextVictimLookup_ = UINT64_MAX;
+    uint64_t evictionStart_ = UINT64_MAX;
+    int victim_ = -1;
+    int victimCandidate_ = -1;
+    int indexedLease_ = -1;
+    unsigned victimCursor_ = 0;
+    bool noVictimsSampled_ = false;
+    bool evictionPending_ = false;
+    bool drainPending_ = false;
+    void serviceLeases();
+    void expireLease(int directory);
     unsigned maxSegments_;
     bool fastSingleFrame_;
     bool rtlTiming_;

@@ -32,10 +32,10 @@ def records(path):
 
 
 def intervals(path):
-    mode = read(path/'complete.json')['case'].split(':')[1]
     cfg = read(path/'manifest.json')['config']
     tpc = read(path/'performance.json')['ticks_per_cycle']
-    opts = read(path/'schedule_env.json') if (path/'schedule_env.json').exists() else settings(mode)
+    env = path/'schedule_env.json'
+    opts = read(env) if env.exists() else settings(read(path/'complete.json')['case'].split(':')[1])
     wave = int(opts['GOLEM_REUSE_WINDOW_SCATTER_WAVE'])
     ng = int(opts.get('GOLEM_REUSE_WINDOW_ARRAY_GROUPS', '2'))
     events = defaultdict(list)

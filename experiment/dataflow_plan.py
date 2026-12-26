@@ -183,8 +183,8 @@ def write_swiglu_groups(path, tasks, resident, readers, checks, tensor):
     return len(groups)
 
 
-def write_resident_groups(path, tasks, resident, readers, checks, tensor, share_residual_entries=False):
-    """Share entries for adjacent views with matching local readers or residual reader roles."""
+def resident_entry_groups(tasks, resident, readers, checks, tensor, share_residual_entries=False):
+    """Find adjacent views that the runtime can extend under one directory entry."""
     candidates = defaultdict(dict)
     outputs = defaultdict(int)
     for producer, _ in resident:
@@ -235,9 +235,14 @@ def write_resident_groups(path, tasks, resident, readers, checks, tensor, share_
                     for position in positions:
                         del views[position]
 
+    return sorted(groups)
+
+
+def write_resident_groups(path, tasks, resident, readers, checks, tensor, share_residual_entries=False):
+    groups = resident_entry_groups(tasks, resident, readers, checks, tensor, share_residual_entries)
     with (path / 'ltcm_resident_groups.bin').open('wb') as stream:
         stream.write(struct.pack('<2Q', 2 if share_residual_entries else 1, len(groups)))
-        for first_reader, producers in sorted(groups):
+        for first_reader, producers in groups:
             stream.write(struct.pack(f'<{len(producers) + 2}Q', first_reader, len(producers), *producers))
     return len(groups)
 
