@@ -2,7 +2,9 @@
 
 ICCAD 论文研究路线图 · 2026-12-16
 
-**当前进度 · M4-ALIGN-03B（2026-12-26）**　S65、S512、S769、S1024 的八组混合请求全部逐位通过。S1024 单头修复的 Decode 逻辑 HBM 写入为 1,340,432 字节，与 B0 一致。四头相对同构建单头减少 75% KV 逻辑和物理读取，平均 TPOT 缩短 6,300.50 cycles，Attention 活跃跨度增加 22,020 cycles。历史 LM Head 逐槽回放与六种尾块长度的掩码、补零和回收测试均通过。 [M4-ALIGN-03B](m4_align03b_20261226/DECODE_GQA_PANEL_REPORT_ZH.md)
+**当前进度 · M4（2026-12-29）**　Decode GQA2 在 S2048 的两种供数模式均达到 5% 的同构建增量 TPOT 门槛，S512 Stream 回退 0.57%。Prefill Attention 完整矩阵通过功能与资源验收，完整组合未达到两个长形状联合 5% 的 TTFT 门槛。S2048 单独启用 Join 的 TTFT 缩短 5.23%。 [项目状态与同构建对照](M4_STATUS_20261229_ZH.md)
+
+**M4-ALIGN-03B（2026-12-26）**　S65、S512、S769、S1024 的八组混合请求全部逐位通过。S1024 单头修复的 Decode 逻辑 HBM 写入为 1,340,432 字节，与 B0 一致。四头相对同构建单头减少 75% KV 逻辑和物理读取，平均 TPOT 缩短 6,300.50 cycles，Attention 活跃跨度增加 22,020 cycles。历史 LM Head 逐槽回放与六种尾块长度的掩码、补零和回收测试均通过。 [M4-ALIGN-03B](m4_align03b_20261226/DECODE_GQA_PANEL_REPORT_ZH.md)
 
 **当前进度**　2026-12-19 完成 [S1024 统一 LM 输入路径配对](PREFILL_V02_FFN_COMMON_LM_ROUTE_20261219_ZH.md)。使用相同 HBM 末行输入后，B5 的 TTFT 为 4,943,176 cycles，B6 为 4,964,663 cycles，差距为 21,487 cycles。B6 的 Down 仍早 2,013 cycles，LM 第二批的最晚 Worker 反而完成更迟。后续使用固定末行路径的留出输入核对组外争用和最晚回执。此前的 [v0.2 单层 77 组全图复验](PREFILL_V02_PIPELINE_20261218_ZH.md)中，紧凑页对齐加静态布局在标准管理器下让七形状 TTFT 几何平均降低 9.75%，可继续作为研究对照。
 
